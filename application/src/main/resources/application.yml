@@ -46,7 +46,19 @@ app:
   security:
     mode: jwt                       # jwt | basic (basic is for local runs only)
   storage:
+    provider: ${STORAGE_PROVIDER:local}          # local | s3 | minio
     local-root: ${STORAGE_DIR:./data/documents}
+    s3:                                           # for s3 and minio
+      bucket: ${STORAGE_BUCKET:case-documents}
+      region: ${STORAGE_REGION:us-east-1}
+      endpoint: ${STORAGE_ENDPOINT:}              # e.g. http://localhost:9000 for MinIO
+      access-key: ${STORAGE_ACCESS_KEY:}          # empty on AWS: default credential chain (IAM role…)
+      secret-key: ${STORAGE_SECRET_KEY:}
+      path-style-access: ${STORAGE_PATH_STYLE:false}   # true for MinIO
+      create-bucket: ${STORAGE_CREATE_BUCKET:false}
+  documents:
+    max-size: ${MAX_UPLOAD_SIZE:20MB}
+    # allowed-extensions: [pdf, png, jpg, jpeg, ...]   # defaults in DocumentProperties
   notifications:
     email-enabled: ${EMAIL_NOTIFICATIONS:false}
     email-from: ${MAIL_FROM:case-management@localhost}

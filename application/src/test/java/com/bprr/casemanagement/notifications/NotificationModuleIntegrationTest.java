@@ -84,7 +84,7 @@ class NotificationModuleIntegrationTest extends IntegrationTest {
     void usersCanTurnNotificationTypesOff() throws Exception {
         mvc.perform(get("/api/v1/notifications/preferences").with(worker("quinn")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(20)))
+                .andExpect(jsonPath("$", hasSize(22)))
                 .andExpect(jsonPath("$[?(@.type == 'STATUS_CHANGED' && @.channel == 'IN_APP')].enabled", hasItem(true)));
         mvc.perform(json(put("/api/v1/notifications/preferences").with(worker("quinn")),
                         "[{\"type\":\"STATUS_CHANGED\",\"channel\":\"IN_APP\",\"enabled\":false}]"))

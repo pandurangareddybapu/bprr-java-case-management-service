@@ -36,6 +36,7 @@
         <java.version>25</java.version>
         <spring-modulith.version>2.2.0</spring-modulith.version>
         <shedlock.version>7.12.0</shedlock.version>
+        <aws-sdk.version>2.61.2</aws-sdk.version>
         <springdoc.version>3.3.0</springdoc.version>
     </properties>
 
@@ -55,6 +56,13 @@
             </dependency>
 
             <!-- Platform modules -->
+            <dependency>
+                <groupId>software.amazon.awssdk</groupId>
+                <artifactId>bom</artifactId>
+                <version>${aws-sdk.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
             <dependency>
                 <groupId>net.javacrumbs.shedlock</groupId>
                 <artifactId>shedlock-bom</artifactId>

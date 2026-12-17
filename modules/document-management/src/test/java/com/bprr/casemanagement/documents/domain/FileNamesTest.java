@@ -1,11 +1,11 @@
-package com.bprr.casemanagement.document;
+package com.bprr.casemanagement.documents.domain;
 
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-class FileNameTest {
+class FileNamesTest {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
@@ -16,6 +16,6 @@ class FileNameTest {
             "''                      | document"
     })
     void cleansFileNames(String original, String expected) {
-        assertThat(CaseDocumentService.cleanFileName(original)).isEqualTo(expected);
+        assertThat(FileNames.clean(original)).isEqualTo(expected);
     }
 }

@@ -1,4 +1,4 @@
-package com.bprr.casemanagement.document;
+package com.bprr.casemanagement.documents;
 
 import com.bprr.casemanagement.support.IntegrationTest;
 import org.junit.jupiter.api.Test;

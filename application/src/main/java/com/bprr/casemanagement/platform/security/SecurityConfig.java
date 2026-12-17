@@ -45,6 +45,7 @@ public class SecurityConfig {
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/h2-console/**").permitAll()
                         .requestMatchers("/api/v1/notifications/**").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/documents/*/access-history").hasAnyRole(SUPERVISOR, ADMIN)
                         // Notification set-up and delivery history: supervisors read, admins change
                         .requestMatchers(HttpMethod.GET, "/api/v1/notification-templates/**",
                                 "/api/v1/notification-triggers/**", "/api/v1/notification-deliveries/**")

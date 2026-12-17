@@ -130,7 +130,9 @@ The service talks to other systems **only through REST APIs**:
 | `RoutingRule` | `routing_rules` | Which team new cases go to, by type, category, severity, priority, with an optional required skill |
 | `CaseTask` | `case_tasks` | Work items inside a case, with assignee, due date and status |
 | `CaseParty` | `case_parties` | People and organisations involved: claimant, respondent, witness, representative |
-| `CaseDocument` | `case_documents` | Metadata of an attached file (name, type, size, SHA-256, storage key) |
+| `Document` | `documents` | A case's document: name, status (ACTIVE / ARCHIVED / DELETED), current version |
+| `DocumentVersion` | `document_versions` | One uploaded file: names, extension, MIME type, size, SHA-256, provider, object key |
+| `DocumentAccess` | `document_access_history` | Who viewed or downloaded which version, when |
 | `CaseComment` | `case_comments` | Comments (notes), either internal (staff-only) or external |
 | `CaseHistory` | `case_history` | Append-only audit trail: event type, old and new value, comment, who, when |
 | `Notification` | `notifications` | In-app message for one user, read or unread |
@@ -241,6 +243,7 @@ signature, expiry and issuer, and stores no passwords.
 | SLA policies, calendars, breaches, dashboard (read) | | | ✅ | ✅ |
 | Change SLA policies and calendars, run the monitor | | | | ✅ |
 | Delete parties and documents | | | ✅ | ✅ |
+| Document access history | | | ✅ | ✅ |
 | Reports | | | ✅ | ✅ |
 | Own notifications and notification preferences | ✅ | ✅ | ✅ | ✅ |
 | Notification templates, triggers, delivery history (read) | | | ✅ | ✅ |
@@ -257,17 +260,31 @@ reachable only from the internal network (for example with an ingress rule).
   `PATCH /tasks/{id}` changes status and/or assignee. `DONE` and `CANCELLED` are final.
   `GET /api/v1/tasks/mine` lists the caller's open tasks, soonest due first.
 - **Parties** record who is involved in a case (name, role, organisation, email, phone).
-- **Documents** are uploaded as `multipart/form-data` (field `file`, up to 20 MB by default,
-  `MAX_UPLOAD_SIZE`). The bytes go to `DocumentStorage`; the database keeps the name, content
-  type, size and SHA-256 checksum.
-  - Each file is stored under a random UUID. The original file name is cleaned (path parts and
-    unsafe characters removed) before it is stored or sent back.
-  - Downloads are always sent as attachments with `X-Content-Type-Options: nosniff`, so an
-    uploaded HTML file cannot run in a browser.
-  - If saving the metadata fails, the stored file is removed. When a document is deleted, the
-    file is removed only after the delete has been committed.
-  - The default `FileSystemDocumentStorage` writes under `STORAGE_DIR` (a Docker volume in compose).
-    For multiple instances or cloud deployments, add an S3/MinIO implementation of the same interface.
+- **Documents** live in the Document Management module (`modules/document-management`, package
+  `documents`). It asks the case module, through `CaseAccessApi`, whether the user may see or change
+  the case, and records `DOCUMENT_ADDED` / `REMOVED` / `ARCHIVED` in the case history through
+  `CaseActivityApi`.
+  - **Upload** with `multipart/form-data` (field `file`). Uploading a file name the case already has
+    (ignoring upper/lower case) adds a **version**; every version stays downloadable
+    (`GET /documents/{id}/versions`, `GET /documents/{id}/download?version=n`).
+  - **Validation:** the extension must be allowed (`app.documents.allowed-extensions`: pdf, images,
+    txt/csv/eml, rtf, Office and OpenDocument formats by default), so must its MIME type, the file must
+    not be empty or over `app.documents.max-size` (413), and its **first bytes must match the
+    extension**: a renamed `.exe` or a script is refused. The stored MIME type comes from the extension,
+    never from the browser.
+  - **Archive** makes a document read-only (no new versions, still downloadable). **Delete** is a soft
+    delete: the document disappears from lists and downloads, its files are kept for audit.
+  - **Closed cases** are read-only: reopen the case to change its documents.
+  - **Access history:** every view and download is recorded (`GET /documents/{id}/access-history`).
+  - Metadata per version: original and stored name, extension, MIME type, size, SHA-256, storage
+    provider, object key, uploader and time.
+  - Downloads are always sent as attachments with `X-Content-Type-Options: nosniff`, so an uploaded
+    file cannot run in a browser. File names are cleaned of path parts and unsafe characters.
+  - If saving the metadata fails, the stored file is removed.
+  - **Storage** (`app.storage.provider`): `local` (default, under `STORAGE_DIR`), `s3` (AWS SDK v2;
+    credentials from the default chain unless keys are set) or `minio` (the same S3 client with
+    `STORAGE_ENDPOINT` and path-style access). Use S3 or MinIO when running several instances.
+  - Uploads notify the case assignee (`DOCUMENT_UPLOADED`).
 
 ## 8. Notifications and escalation
 
@@ -422,9 +439,14 @@ Base path `/api/v1`. Full interactive documentation is at `/swagger-ui.html`.
 | GET | `/tasks/mine` | My open tasks |
 | POST, GET | `/cases/{id}/parties` | Add / list parties |
 | DELETE | `/cases/{id}/parties/{partyId}` | Remove a party |
-| POST, GET | `/cases/{id}/documents` | Upload (multipart `file`) / list documents |
-| GET | `/cases/{id}/documents/{docId}/content` | Download a document |
-| DELETE | `/cases/{id}/documents/{docId}` | Delete a document |
+| POST, GET | `/cases/{id}/documents` | Upload (multipart `file`; same name = new version) / list documents |
+| GET | `/documents/{id}` | Document details (recorded as a view) |
+| GET | `/documents/{id}/download` | Download the current version, or `?version=n` |
+| GET, POST | `/documents/{id}/versions` | List versions / upload a new version |
+| POST | `/documents/{id}/archive` | Make read-only |
+| DELETE | `/documents/{id}` | Soft delete |
+| GET | `/documents/{id}/access-history` | Views and downloads |
+| GET, DELETE | `/cases/{id}/documents/{docId}/content`, `/cases/{id}/documents/{docId}` | Old download and delete routes (kept) |
 | GET | `/notifications` | My notifications (`unreadOnly`, paging) |
 | GET | `/notifications/{id}` | One of my notifications |
 | GET | `/notifications/unread-count` | My unread count |
@@ -468,8 +490,11 @@ Base path `/api/v1`. Full interactive documentation is at `/swagger-ui.html`.
 | `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | local PostgreSQL | Database |
 | `OAUTH2_ISSUER_URI` | `http://localhost:8180/realms/case-management` | Token issuer (Keycloak realm) |
 | `app.security.mode` | `jwt` | `jwt` or `basic` (local only) |
-| `STORAGE_DIR` | `./data/documents` | Where uploaded files are kept |
-| `MAX_UPLOAD_SIZE` | `20MB` | Upload limit |
+| `STORAGE_PROVIDER` | `local` | `local`, `s3` or `minio` |
+| `STORAGE_DIR` | `./data/documents` | Folder for the local provider |
+| `STORAGE_BUCKET`, `STORAGE_REGION`, `STORAGE_ENDPOINT`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`, `STORAGE_PATH_STYLE`, `STORAGE_CREATE_BUCKET` | bucket `case-documents`, `us-east-1` | S3 / MinIO settings |
+| `MAX_UPLOAD_SIZE` | `20MB` | Upload limit (multipart and `app.documents.max-size`) |
+| `app.documents.allowed-extensions`, `allowed-content-types` | common office, image and text formats | What may be uploaded |
 | `EMAIL_NOTIFICATIONS`, `SPRING_MAIL_HOST`, `MAIL_FROM`, `MAIL_USER_DOMAIN` | off | Email notifications |
 | `APP_BASE_URL` | `http://localhost:8080` | Base of the case links in emails |
 | `app.notifications.executor.*` | 2–8 threads, queue 500 | The notification thread pool |

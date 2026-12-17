@@ -30,6 +30,10 @@
             <artifactId>sla-management</artifactId>
         </dependency>
         <dependency>
+            <groupId>com.bprr</groupId>
+            <artifactId>document-management</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.springframework.modulith</groupId>
             <artifactId>spring-modulith-api</artifactId>
         </dependency>

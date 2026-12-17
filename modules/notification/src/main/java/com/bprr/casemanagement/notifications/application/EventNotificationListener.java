@@ -12,6 +12,8 @@ import com.bprr.casemanagement.cases.api.events.CaseReassignedEvent;
 import com.bprr.casemanagement.cases.api.events.CaseResolvedEvent;
 import com.bprr.casemanagement.cases.api.events.CaseStatusChangedEvent;
 import com.bprr.casemanagement.cases.api.events.TaskAssignedEvent;
+import com.bprr.casemanagement.documents.api.events.DocumentEvent;
+import com.bprr.casemanagement.documents.api.events.DocumentUploadedEvent;
 import com.bprr.casemanagement.notifications.domain.NotificationType;
 import com.bprr.casemanagement.shared.CurrentUser;
 import com.bprr.casemanagement.sla.api.events.SlaApproachingEvent;
@@ -30,7 +32,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Listens to case and SLA events and notifies people. Runs after the change committed, on the
+ * Listens to case, SLA and document events and notifies people. Runs after the change committed, on the
  * notification thread pool, in its own transaction.
  * <p>
  * Each event is stored in the event publication registry until this listener succeeds. If it fails
@@ -110,6 +112,23 @@ class EventNotificationListener {
         }
         dispatcher.dispatch(new NotificationRequest(event.eventId(), type, event.caseId().value(), event.caseNumber(),
                 event.actor(), assignee, previous, List.of(), vars));
+    }
+
+    /** New documents and new versions; deletions are only recorded in the case's history. */
+    @Async("notificationExecutor")
+    @TransactionalEventListener
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void on(DocumentEvent event) {
+        if (!(event instanceof DocumentUploadedEvent e)) {
+            return;
+        }
+        String assignee = cases.find(e.caseId()).map(CaseSummary::assignee).orElse(null);
+        Map<String, String> vars = new HashMap<>();
+        vars.put("fileName", e.fileName());
+        vars.put("versionNumber", Integer.toString(e.versionNumber()));
+        vars.put("documentId", e.documentId().toString());
+        dispatcher.dispatch(new NotificationRequest(e.eventId(), NotificationType.DOCUMENT_UPLOADED, e.caseId().value(),
+                e.caseNumber(), e.actor(), assignee, null, List.of(), vars));
     }
 
     /**

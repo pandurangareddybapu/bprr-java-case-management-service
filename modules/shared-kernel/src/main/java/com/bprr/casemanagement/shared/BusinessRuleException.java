@@ -18,7 +18,7 @@ public class BusinessRuleException extends RuntimeException {
         this(DEFAULT_TITLE, message, Map.of());
     }
 
-    protected BusinessRuleException(String title, String message, Map<String, Object> details) {
+    public BusinessRuleException(String title, String message, Map<String, Object> details) {
         super(message);
         this.title = title;
         this.details = Map.copyOf(details);

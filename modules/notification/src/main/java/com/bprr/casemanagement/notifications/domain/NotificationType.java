@@ -11,5 +11,6 @@ public enum NotificationType {
     CASE_CLOSED,
     TASK_ASSIGNED,
     SLA_APPROACHING,
-    SLA_BREACHED
+    SLA_BREACHED,
+    DOCUMENT_UPLOADED
 }

@@ -18,5 +18,6 @@ public enum CaseEventType {
     PARTY_REMOVED,
     DOCUMENT_ADDED,
     DOCUMENT_REMOVED,
+    DOCUMENT_ARCHIVED,
     TEAM_CHANGED
 }
