@@ -61,11 +61,15 @@ class SlaTrackingService implements SlaApi {
         var p = policy.get();
         WorkingCalendar calendar = p.getCalendar().toWorkingCalendar();
         Instant start = request.startedAt() != null ? request.startedAt() : Instant.now(clock);
-        trackings.save(new SlaTracking(request.caseId().value(), request.caseNumber(), SlaKind.RESOLUTION, p.getId(),
-                p.getResolutionMinutes(), start, calendar));
+        var resolution = new SlaTracking(request.caseId().value(), request.caseNumber(), SlaKind.RESOLUTION, p.getId(),
+                p.getResolutionMinutes(), start, calendar);
+        describe(resolution, request);
+        trackings.save(resolution);
         if (p.getResponseMinutes() != null) {
-            trackings.save(new SlaTracking(request.caseId().value(), request.caseNumber(), SlaKind.RESPONSE,
-                    p.getId(), p.getResponseMinutes(), start, calendar));
+            var response = new SlaTracking(request.caseId().value(), request.caseNumber(), SlaKind.RESPONSE,
+                    p.getId(), p.getResponseMinutes(), start, calendar);
+            describe(response, request);
+            trackings.save(response);
         }
         return status(request.caseId());
     }
@@ -76,6 +80,7 @@ class SlaTrackingService implements SlaApi {
         if (clocks.isEmpty()) {
             return startTracking(request);
         }
+        clocks.forEach(t -> describe(t, request));
         var policy = choosePolicy(request);
         if (policy.isEmpty()) {
             return status(request.caseId()); // keep the current targets rather than dropping the SLA
@@ -148,6 +153,14 @@ class SlaTrackingService implements SlaApi {
                 .forEach((caseId, clocks) -> result.put(CaseId.of(caseId),
                         toStatus(CaseId.of(caseId), clocks, policyById)));
         return result;
+    }
+
+    private static void describe(SlaTracking t, CaseSlaRequest r) {
+        t.describeCase(upper(r.caseType()), upper(r.priority()), upper(r.severity()), upper(r.category()));
+    }
+
+    private static String upper(String value) {
+        return value == null ? null : value.toUpperCase(java.util.Locale.ROOT);
     }
 
     private Optional<SlaPolicy> choosePolicy(CaseSlaRequest request) {

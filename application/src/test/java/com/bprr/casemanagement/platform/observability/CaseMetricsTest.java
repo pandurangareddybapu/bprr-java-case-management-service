@@ -1,4 +1,4 @@
-package com.bprr.casemanagement.observability;
+package com.bprr.casemanagement.platform.observability;
 
 import com.bprr.casemanagement.cases.api.CasePriority;
 import com.bprr.casemanagement.cases.api.CaseSeverity;

@@ -1,11 +1,8 @@
 package com.bprr.casemanagement;
 
-import com.tngtech.archunit.core.domain.JavaClass;
 import org.junit.jupiter.api.Test;
 import org.springframework.modulith.core.ApplicationModules;
 import org.springframework.modulith.docs.Documenter;
-
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -13,20 +10,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Verifies the module boundaries: no dependency cycles between modules, and modules only use
  * each other's public API (named interfaces). Fails the build on a violation.
  * <p>
- * Migration in progress: code that has not yet been moved into its module still lives in the
- * application's old layered packages listed in {@link #NOT_YET_MIGRATED}. Those packages are
- * left out of the check. Each migration step moves code into its module and deletes its
- * package from this list, until the list is empty.
+ * All code is covered: every class lives in a business module, the shared kernel or the
+ * application's {@code platform} package.
  */
 class ModularityTest {
 
-    static final List<String> NOT_YET_MIGRATED = List.of(
-            "observability", "report");
-
-    static final ApplicationModules MODULES = ApplicationModules.of(CaseManagementApplication.class,
-            JavaClass.Predicates.resideInAnyPackage(NOT_YET_MIGRATED.stream()
-                    .map(pkg -> "com.bprr.casemanagement." + pkg + "..")
-                    .toArray(String[]::new)));
+    static final ApplicationModules MODULES = ApplicationModules.of(CaseManagementApplication.class);
 
     @Test
     void moduleBoundariesAreRespected() {

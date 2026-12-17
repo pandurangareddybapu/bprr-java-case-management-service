@@ -1,4 +1,4 @@
-package com.bprr.casemanagement.observability;
+package com.bprr.casemanagement.platform.observability;
 
 import com.bprr.casemanagement.cases.api.events.CaseCreatedEvent;
 import com.bprr.casemanagement.cases.api.events.CaseEscalatedEvent;

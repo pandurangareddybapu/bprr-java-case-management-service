@@ -44,6 +44,19 @@ public class SlaTracking extends AuditableEntity {
     @Column(name = "policy_id", nullable = false)
     private Long policyId;
 
+    /** Copies of the case's attributes when the policy was chosen, so SLA reports can be filtered by them. */
+    @Column(name = "case_type", length = 30)
+    private String caseType;
+
+    @Column(length = 20)
+    private String priority;
+
+    @Column(length = 20)
+    private String severity;
+
+    @Column(name = "category_code", length = 50)
+    private String categoryCode;
+
     @Column(name = "target_minutes", nullable = false)
     private long targetMinutes;
 
@@ -86,6 +99,14 @@ public class SlaTracking extends AuditableEntity {
         this.targetMinutes = targetMinutes;
         this.startedAt = startedAt;
         this.deadline = calendar.add(startedAt, target());
+    }
+
+    /** Remembers the case attributes the policy was chosen for (see {@code reclassify}). */
+    public void describeCase(String caseType, String priority, String severity, String categoryCode) {
+        this.caseType = caseType;
+        this.priority = priority;
+        this.severity = severity;
+        this.categoryCode = categoryCode;
     }
 
     public boolean isOpen() {

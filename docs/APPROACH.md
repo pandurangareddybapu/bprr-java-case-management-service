@@ -244,7 +244,7 @@ signature, expiry and issuer, and stores no passwords.
 | Change SLA policies and calendars, run the monitor | | | | ✅ |
 | Delete parties and documents | | | ✅ | ✅ |
 | Document access history | | | ✅ | ✅ |
-| Reports | | | ✅ | ✅ |
+| Reports and administration dashboards (`/reports`, `/admin`) | | | ✅ | ✅ |
 | Own notifications and notification preferences | ✅ | ✅ | ✅ | ✅ |
 | Notification templates, triggers, delivery history (read) | | | ✅ | ✅ |
 | Change notification templates and triggers, retry emails | | | | ✅ |
@@ -374,19 +374,37 @@ escalates the case when the escalation level asks for it.
   working time, level). `dueAt` stays and is empty while the clock is paused.
 - **No policy matches** (for example all are deactivated): the case gets no SLA and no `dueAt`.
 
-## 9. Reporting (phase 7)
+## 9. Administration and reporting
 
-Supervisors and admins get two endpoints. Counts are computed in the database with JPQL `group by`.
+The Case Administration module (`modules/case-admin`, package `admin`) owns **no tables**. It calls
+`CaseReportingApi` (case module) and `SlaReportingApi` (SLA module); each runs plain aggregate queries
+on its own tables and returns records. Supervisors and admins only.
 
-- `GET /api/v1/reports/summary`
-  - total, open, unassigned, overdue and escalated case counts
-  - counts by status, by type, and open cases by priority (every value present, 0 if none)
-  - resolved cases, the share **resolved within SLA**, and the **average resolution time** in hours
-- `GET /api/v1/reports/workload`: per assignee, open cases, how many are overdue, and open tasks;
-  plus the number of unassigned open cases. Sorted busiest first.
+**Filters** (all optional, on every `/admin` endpoint): `from`, `to` (ISO instants: the period cases
+were opened in, or the trend period), `status`, `priority`, `severity`, `type`, `category`,
+`assignee`, `teamId`, `openOnly`. SLA figures honour the period, `type`, `priority`, `severity` and
+`category`: each SLA clock keeps a copy of those case attributes. Status, assignee and team do not
+apply to SLA figures, because the SLA module does not know them.
 
-The average resolution time is computed in Java from resolved cases, because date arithmetic is not
-portable in JPQL. For very large volumes, move it to a native query or a reporting table.
+| Endpoint | What it returns |
+|---|---|
+| `GET /admin/dashboard` | case overview, cases by status, open cases by priority, SLA summary, deadlines in the next 24 h, busiest users, team workload |
+| `GET /admin/cases/status-summary` | cases per status |
+| `GET /admin/cases/priority-summary` | cases per priority (all and open) and per severity |
+| `GET /admin/cases/breakdown` | cases per type and per category |
+| `GET /admin/sla/summary` | per SLA kind: met, met on time, compliance %, average hours to meet (minus pauses), breaches in the period; running, paused, breached and approaching clocks now; upcoming deadlines |
+| `GET /admin/users/workload` | per user: open, overdue and escalated cases, open tasks; unassigned open cases |
+| `GET /admin/teams/workload` | per team: open, unassigned, overdue and escalated cases |
+| `GET /admin/reports/case-trends?interval=DAY\|WEEK\|MONTH` | cases opened, resolved and closed per period (default: last 30 days; at most 3 years) |
+| `GET /admin/reports/sla-breaches?interval=…` | missed deadlines per period, response and resolution |
+
+Trends: the modules return per-day counts (UTC days, grouped in the database), and the admin module
+groups them into weeks (Monday to Sunday) or months and fills periods without data with zeros.
+Averages (resolution time, time to meet an SLA) are computed in Java, because date arithmetic is not
+portable in JPQL; for very large volumes, move them to native queries or a reporting table.
+
+The original `GET /reports/summary` and `GET /reports/workload` are kept with the same response,
+now built on the same APIs.
 
 ## 10. Observability and production readiness (phase 8)
 
@@ -456,8 +474,10 @@ Base path `/api/v1`. Full interactive documentation is at `/swagger-ui.html`.
 | GET, PUT | `/notification-templates`, `/notification-templates/{type}/{channel}/{language}` | Templates |
 | GET, PUT | `/notification-triggers`, `/notification-triggers/{type}` | On/off and recipients per type |
 | GET, POST | `/notification-deliveries`, `/notification-deliveries/{id}/retry` | Delivery history / retry an email |
-| GET | `/reports/summary` | Dashboard summary |
-| GET | `/reports/workload` | Workload per assignee |
+| GET | `/admin/dashboard`, `/admin/cases/status-summary`, `/admin/cases/priority-summary`, `/admin/cases/breakdown` | Dashboard and case summaries (common filters, section 9) |
+| GET | `/admin/sla/summary`, `/admin/users/workload`, `/admin/teams/workload` | SLA figures and workload |
+| GET | `/admin/reports/case-trends`, `/admin/reports/sla-breaches` | Trends per day, week or month |
+| GET | `/reports/summary`, `/reports/workload` | Original dashboard summary and workload (kept) |
 | GET, POST, PUT | `/case-categories`, `/case-categories/{code}` | Categories |
 | GET, PUT | `/case-workflows`, `/case-workflows/{caseType}` | Workflow rules per case type |
 | GET, POST, PUT | `/teams`, `/teams/{id}` | Teams |

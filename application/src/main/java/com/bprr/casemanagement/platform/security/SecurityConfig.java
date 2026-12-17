@@ -52,7 +52,7 @@ public class SecurityConfig {
                                 .hasAnyRole(SUPERVISOR, ADMIN)
                         .requestMatchers("/api/v1/notification-templates/**", "/api/v1/notification-triggers/**",
                                 "/api/v1/notification-deliveries/**").hasRole(ADMIN)
-                        .requestMatchers("/api/v1/reports/**").hasAnyRole(SUPERVISOR, ADMIN)
+                        .requestMatchers("/api/v1/reports/**", "/api/v1/admin/**").hasAnyRole(SUPERVISOR, ADMIN)
                         // SLA: a case's SLA is readable like the case; the rest is for supervisors, changes for admins
                         .requestMatchers(HttpMethod.GET, "/api/v1/sla/cases/**")
                                 .hasAnyRole(VIEWER, CASE_WORKER, SUPERVISOR, ADMIN)
