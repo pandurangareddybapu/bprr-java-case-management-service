@@ -1,9 +1,10 @@
 package com.bprr.casemanagement.observability;
 
-import com.bprr.casemanagement.event.CaseDomainEvent;
-import com.bprr.casemanagement.event.CaseDomainEvent.CaseCreated;
-import com.bprr.casemanagement.event.CaseDomainEvent.CaseEscalated;
-import com.bprr.casemanagement.event.CaseDomainEvent.CaseStatusChanged;
+import com.bprr.casemanagement.cases.api.events.CaseCreatedEvent;
+import com.bprr.casemanagement.cases.api.events.CaseEscalatedEvent;
+import com.bprr.casemanagement.cases.api.events.CaseEvent;
+import com.bprr.casemanagement.cases.api.events.CaseStatusChangedEvent;
+
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -27,11 +28,11 @@ public class CaseMetrics {
     }
 
     @TransactionalEventListener
-    public void on(CaseDomainEvent event) {
+    public void on(CaseEvent event) {
         switch (event) {
-            case CaseCreated e -> registry.counter("cases.opened", "priority", e.priority().name()).increment();
-            case CaseStatusChanged e -> registry.counter("cases.status.changes", "to", e.to().name()).increment();
-            case CaseEscalated e -> registry.counter("cases.escalated").increment();
+            case CaseCreatedEvent e -> registry.counter("cases.opened", "priority", e.priority().name()).increment();
+            case CaseStatusChangedEvent e -> registry.counter("cases.status.changes", "to", e.to().name()).increment();
+            case CaseEscalatedEvent e -> registry.counter("cases.escalated").increment();
             default -> { }
         }
     }

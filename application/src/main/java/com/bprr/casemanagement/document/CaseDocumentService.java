@@ -1,13 +1,10 @@
 package com.bprr.casemanagement.document;
 
-import com.bprr.casemanagement.domain.CaseDocument;
-import com.bprr.casemanagement.domain.CaseEventType;
-import com.bprr.casemanagement.dto.DocumentResponse;
+import com.bprr.casemanagement.cases.domain.CaseEventType;
 import com.bprr.casemanagement.shared.BusinessRuleException;
 import com.bprr.casemanagement.shared.ResourceNotFoundException;
-import com.bprr.casemanagement.mapper.CaseMapper;
-import com.bprr.casemanagement.repository.CaseDocumentRepository;
-import com.bprr.casemanagement.service.CaseLookup;
+import com.bprr.casemanagement.cases.application.CaseHistoryService;
+import com.bprr.casemanagement.cases.application.CaseQueries;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.Resource;
@@ -32,19 +29,19 @@ public class CaseDocumentService {
 
     private final CaseDocumentRepository documents;
     private final DocumentStorage storage;
-    private final CaseLookup lookup;
-    private final CaseMapper mapper;
+    private final CaseQueries cases;
+    private final CaseHistoryService history;
 
-    public CaseDocumentService(CaseDocumentRepository documents, DocumentStorage storage, CaseLookup lookup,
-                               CaseMapper mapper) {
+    public CaseDocumentService(CaseDocumentRepository documents, DocumentStorage storage, CaseQueries cases,
+                               CaseHistoryService history) {
         this.documents = documents;
         this.storage = storage;
-        this.lookup = lookup;
-        this.mapper = mapper;
+        this.cases = cases;
+        this.history = history;
     }
 
     public DocumentResponse upload(Long caseId, MultipartFile file) {
-        var caseFile = lookup.require(caseId);
+        var caseFile = cases.require(caseId);
         if (file.isEmpty()) {
             throw new BusinessRuleException("The uploaded file is empty.");
         }
@@ -62,14 +59,14 @@ public class CaseDocumentService {
 
         var document = documents.save(new CaseDocument(caseFile, fileName, contentType, stored.sizeBytes(),
                 stored.sha256(), stored.key()));
-        lookup.record(caseFile, CaseEventType.DOCUMENT_ADDED, null, fileName, null);
-        return mapper.toResponse(document);
+        history.record(caseFile, CaseEventType.DOCUMENT_ADDED, null, fileName, null);
+        return toResponse(document);
     }
 
     @Transactional(readOnly = true)
     public List<DocumentResponse> list(Long caseId) {
-        lookup.require(caseId);
-        return documents.findByCaseFileIdOrderByCreatedAtAscIdAsc(caseId).stream().map(mapper::toResponse).toList();
+        cases.require(caseId);
+        return documents.findByCaseFileIdOrderByCreatedAtAscIdAsc(caseId).stream().map(CaseDocumentService::toResponse).toList();
     }
 
     @Transactional(readOnly = true)
@@ -79,12 +76,12 @@ public class CaseDocumentService {
         if (!resource.exists()) {
             throw new ResourceNotFoundException("Content of document", documentId);
         }
-        return new DocumentContent(mapper.toResponse(document), resource);
+        return new DocumentContent(toResponse(document), resource);
     }
 
     public void delete(Long caseId, Long documentId) {
         var document = find(caseId, documentId);
-        lookup.record(document.getCaseFile(), CaseEventType.DOCUMENT_REMOVED, document.getFileName(), null, null);
+        history.record(document.getCaseFile(), CaseEventType.DOCUMENT_REMOVED, document.getFileName(), null, null);
         documents.delete(document);
         // Only remove the bytes once the metadata delete has really been committed.
         String key = document.getStorageKey();
@@ -139,5 +136,10 @@ public class CaseDocumentService {
     }
 
     public record DocumentContent(DocumentResponse metadata, Resource resource) {
+    }
+
+    private static DocumentResponse toResponse(CaseDocument d) {
+        return new DocumentResponse(d.getId(), d.getFileName(), d.getContentType(), d.getSizeBytes(), d.getSha256(),
+                d.getCreatedAt(), d.getCreatedBy());
     }
 }

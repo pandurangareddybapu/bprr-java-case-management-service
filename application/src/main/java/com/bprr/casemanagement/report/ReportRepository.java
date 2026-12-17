@@ -1,6 +1,6 @@
 package com.bprr.casemanagement.report;
 
-import com.bprr.casemanagement.domain.CaseFile;
+import com.bprr.casemanagement.cases.domain.CaseFile;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
@@ -10,8 +10,8 @@ import java.util.List;
 /** Aggregate queries for reports. Each returns rows of {@code Object[]} (group key, counts...). */
 public interface ReportRepository extends Repository<CaseFile, Long> {
 
-    String OPEN = "c.status not in (com.bprr.casemanagement.domain.CaseStatus.RESOLVED, "
-            + "com.bprr.casemanagement.domain.CaseStatus.CLOSED)";
+    String OPEN = "c.status not in (com.bprr.casemanagement.cases.api.CaseStatus.RESOLVED, "
+            + "com.bprr.casemanagement.cases.api.CaseStatus.CLOSED)";
 
     @Query("select c.status, count(c) from CaseFile c group by c.status")
     List<Object[]> countByStatus();
@@ -43,8 +43,8 @@ public interface ReportRepository extends Repository<CaseFile, Long> {
     @Query("""
             select t.assignee, count(t) from CaseTask t
             where t.assignee is not null
-              and t.status in (com.bprr.casemanagement.domain.TaskStatus.OPEN,
-                               com.bprr.casemanagement.domain.TaskStatus.IN_PROGRESS)
+              and t.status in (com.bprr.casemanagement.cases.domain.TaskStatus.OPEN,
+                               com.bprr.casemanagement.cases.domain.TaskStatus.IN_PROGRESS)
             group by t.assignee""")
     List<Object[]> openTasksByAssignee();
 }

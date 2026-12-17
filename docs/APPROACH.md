@@ -121,11 +121,18 @@ The service talks to other systems **only through REST APIs**:
 
 | Entity | Table | Purpose |
 |---|---|---|
-| `CaseFile` | `cases` | The case: number, title, type, status, priority, assignee, due date, resolved/closed/escalated times |
+| `CaseFile` | `cases` | The case: number, title, type, category, status, priority, severity, assignee, team, due date, resolved/closed/escalated times |
+| `CaseRelationship` | `case_relationships` | Parent/child link; a case has at most one parent |
+| `CaseCategory` | `case_categories` | Configurable categories (code, name, active) |
+| `CaseWorkflowRule` | `case_workflow` | Per case type: whether open children or tasks block resolving, whether a resolution comment is required |
+| `CaseStatusHistory` | `case_status_history` | Every status change: from, to, comment, who, when |
+| `CaseAssignment` | `case_assignments` | Every assignment: from, to, team, MANUAL / AUTOMATIC / REASSIGNMENT, reason |
+| `Team`, `TeamMember` | `teams`, `team_members`, `team_member_skills` | Teams, their members, skills and availability |
+| `RoutingRule` | `routing_rules` | Which team new cases go to, by type, category, severity, priority, with an optional required skill |
 | `CaseTask` | `case_tasks` | Work items inside a case, with assignee, due date and status |
 | `CaseParty` | `case_parties` | People and organisations involved: claimant, respondent, witness, representative |
 | `CaseDocument` | `case_documents` | Metadata of an attached file (name, type, size, SHA-256, storage key) |
-| `CaseNote` | `case_notes` | Notes, either internal (staff-only) or external |
+| `CaseComment` | `case_comments` | Comments (notes), either internal (staff-only) or external |
 | `CaseHistory` | `case_history` | Append-only audit trail: event type, old and new value, comment, who, when |
 | `Notification` | `notifications` | In-app message for one user, read or unread |
 
@@ -142,11 +149,14 @@ database sequence, so numbers stay unique across several running instances.
 
 - `CaseType`: COMPLAINT, CLAIM, INVESTIGATION, SERVICE_REQUEST
 - `CasePriority` carries the SLA: CRITICAL 24 h, HIGH 3 days, MEDIUM 5 days, LOW 10 days
-- `CaseStatus`: NEW, ASSIGNED, IN_PROGRESS, PENDING_INFO, RESOLVED, CLOSED, REOPENED
+- `CaseSeverity`: LOW, MEDIUM, HIGH, CRITICAL (how bad it is; priority says how urgent)
+- `CaseStatus`: NEW, ASSIGNED, IN_PROGRESS, PENDING, ESCALATED, RESOLVED, CLOSED, REOPENED.
+  `PENDING` was called `PENDING_INFO`; the old name is still accepted in requests.
 - `TaskStatus`: OPEN, IN_PROGRESS, DONE, CANCELLED
 - `PartyRole`: CLAIMANT, RESPONDENT, WITNESS, REPRESENTATIVE, OTHER
-- `CaseEventType` (history): CREATED, UPDATED, STATUS_CHANGED, ASSIGNED, NOTE_ADDED, ESCALATED,
-  TASK_ADDED, TASK_UPDATED, PARTY_ADDED, PARTY_REMOVED, DOCUMENT_ADDED, DOCUMENT_REMOVED
+- `CaseEventType` (history): CREATED, UPDATED, STATUS_CHANGED, ASSIGNED, REASSIGNED, NOTE_ADDED, ESCALATED,
+  TASK_ADDED, TASK_UPDATED, PARTY_ADDED, PARTY_REMOVED, DOCUMENT_ADDED, DOCUMENT_REMOVED,
+  PARENT_CHANGED, CHILD_ADDED, CHILD_REMOVED, TEAM_CHANGED
 
 ## 5. Case lifecycle (workflow)
 
@@ -154,29 +164,53 @@ database sequence, so numbers stay unique across several running instances.
 stateDiagram-v2
     [*] --> NEW
     NEW --> ASSIGNED
+    NEW --> ESCALATED
     NEW --> RESOLVED
     NEW --> CLOSED : duplicate / invalid
     ASSIGNED --> IN_PROGRESS
+    ASSIGNED --> PENDING
+    ASSIGNED --> ESCALATED
     ASSIGNED --> RESOLVED
-    IN_PROGRESS --> PENDING_INFO
-    PENDING_INFO --> IN_PROGRESS
+    IN_PROGRESS --> PENDING
+    IN_PROGRESS --> ESCALATED
     IN_PROGRESS --> RESOLVED
-    PENDING_INFO --> RESOLVED
+    PENDING --> IN_PROGRESS
+    PENDING --> ESCALATED
+    PENDING --> RESOLVED
+    ESCALATED --> ASSIGNED
+    ESCALATED --> IN_PROGRESS
+    ESCALATED --> RESOLVED
     RESOLVED --> CLOSED
     RESOLVED --> REOPENED
     CLOSED --> REOPENED
     REOPENED --> ASSIGNED
     REOPENED --> IN_PROGRESS
+    REOPENED --> ESCALATED
     REOPENED --> RESOLVED
 ```
 
-- The allowed transitions live in one place, `CaseWorkflow`, as an `EnumMap`. A disallowed move
-  returns **409 Conflict**, and the response lists the statuses that are allowed.
-- Each case response includes `allowedNextStatuses`, so a UI can show only valid actions.
+- The allowed transitions live in one place, `CaseStatusTransitions` in the case module's domain.
+  A disallowed move returns **409 Conflict**, and the response lists the statuses that are allowed.
+- Each case response includes `allowedNextStatuses`, and `GET /cases/{id}/workflow` also shows
+  the case type's rules and what blocks resolving (open tasks, unfinished child cases).
 - **Assigning** a `NEW` or `REOPENED` case moves it to `ASSIGNED` automatically.
-- A case **cannot be resolved or closed while it has open tasks**; they must be done or cancelled first.
+- **Escalating** by hand is for supervisors and admins; overdue cases are escalated automatically.
+  An escalated case goes back to work through `ASSIGNED` or `IN_PROGRESS`.
+- By default a case **cannot be resolved or closed while it has open tasks or unfinished child cases**.
+  Both rules, and an optional "resolution comment required", are set per case type at
+  `/case-workflows/{caseType}`.
 - Moving to `RESOLVED` or `CLOSED` sets `resolvedAt` or `closedAt`. `REOPENED` clears both.
 - Closed and resolved cases cannot be assigned or get new tasks; they must be reopened first.
+
+**Child cases.** A case can have child cases (`POST /cases/{id}/children`, or link an existing case
+with `PUT /cases/{id}/parent`). Cycles are refused, and hierarchies are at most
+`app.cases.max-hierarchy-depth` levels deep (default 5).
+
+**Teams and routing.** When a case is created without an assignee it is routed: the first
+active routing rule that matches its type, category, severity and priority picks a team, and
+within the team the available member with the required skill and the fewest open cases gets it
+(ties go alphabetically). Giving a `teamId` instead routes within that team. If nothing matches,
+the case stays unassigned. Every assignment is stored in `case_assignments`; reassigning needs a reason.
 
 ## 6. Security (phase 4)
 
@@ -200,7 +234,9 @@ signature, expiry and issuer, and stores no passwords.
 |---|:-:|:-:|:-:|:-:|
 | Read cases, tasks, parties, documents, notes, history | ✅ | ✅ | ✅ | ✅ |
 | Create/update cases, change status, add notes, tasks, parties, documents | | ✅ | ✅ | ✅ |
-| Assign or reassign a case | | | ✅ | ✅ |
+| Assign or reassign a case, escalate by hand | | | ✅ | ✅ |
+| Manage teams and their members | | | ✅ | ✅ |
+| Manage categories, workflow rules and routing rules | | | | ✅ |
 | Delete parties and documents | | | ✅ | ✅ |
 | Reports | | | ✅ | ✅ |
 | Own notifications | ✅ | ✅ | ✅ | ✅ |
@@ -304,14 +340,21 @@ Base path `/api/v1`. Full interactive documentation is at `/swagger-ui.html`.
 
 | Method | Path | Description |
 |---|---|---|
-| POST | `/cases` | Open a case (optionally already assigned) |
-| GET | `/cases` | Search: `status`, `priority`, `type`, `assignee`, `q` (text), `overdue`, `page`, `size`, `sort` |
+| POST | `/cases` | Open a case: assigned directly, routed within a `teamId`, or routed by the rules |
+| GET | `/cases` | Search: `status`, `priority`, `severity`, `type`, `category`, `teamId`, `assignee`, `q` (text), `overdue`, `page`, `size`, `sort` |
 | GET | `/cases/{id}` | Case details |
 | GET | `/cases/by-number/{caseNumber}` | Look up by case number |
-| PUT | `/cases/{id}` | Update title, description, type, priority |
-| PATCH | `/cases/{id}/status` | Change status (checked against the workflow) |
-| PATCH | `/cases/{id}/assignment` | Assign to a user |
-| POST, GET | `/cases/{id}/notes` | Add / list notes |
+| PUT | `/cases/{id}` | Update title, description, type, priority, severity, category |
+| POST (or PATCH) | `/cases/{id}/status` | Change status (checked against the workflow) |
+| GET | `/cases/{id}/workflow` | Allowed next statuses, the type's rules, open tasks and child cases, status history |
+| GET | `/cases/{id}/status-history` | Every status change |
+| POST | `/cases/{id}/assign` | Assign to a user, or route (no assignee) |
+| POST | `/cases/{id}/reassign` | Give to someone else; `reason` required |
+| PATCH | `/cases/{id}/assignment` | Assign or reassign (kept for existing clients) |
+| GET | `/cases/{id}/assignments` | Every assignment |
+| POST, GET | `/cases/{id}/children` | Open a child case / list the children |
+| PUT, DELETE | `/cases/{id}/parent` | Link to a parent / detach |
+| POST, GET | `/cases/{id}/comments` (or `/notes`) | Add / list comments |
 | GET | `/cases/{id}/history` | Audit trail |
 | POST, GET | `/cases/{id}/tasks` | Add / list tasks |
 | PATCH | `/cases/{id}/tasks/{taskId}` | Change task status and/or assignee |
@@ -327,17 +370,22 @@ Base path `/api/v1`. Full interactive documentation is at `/swagger-ui.html`.
 | POST | `/notifications/read-all` | Mark all as read |
 | GET | `/reports/summary` | Dashboard summary |
 | GET | `/reports/workload` | Workload per assignee |
+| GET, POST, PUT | `/case-categories`, `/case-categories/{code}` | Categories |
+| GET, PUT | `/case-workflows`, `/case-workflows/{caseType}` | Workflow rules per case type |
+| GET, POST, PUT | `/teams`, `/teams/{id}` | Teams |
+| PUT, DELETE | `/teams/{id}/members/{username}` | Add or change a member (skills, availability) / remove |
+| GET, POST, PUT, DELETE | `/routing-rules`, `/routing-rules/{id}` | Routing rules |
 
 **Error format.** All errors use `application/problem+json`:
 
 | Situation | Status |
 |---|---|
 | Not logged in / invalid token | 401 |
-| Role not allowed | 403 |
+| Role not allowed (including manual escalation by a case worker) | 403 |
 | Invalid request body | 400, with an `errors` map of field → message |
 | Not found (or not yours, for notifications) | 404 |
 | Disallowed status transition | 409, with `currentStatus`, `requestedStatus`, `allowedStatuses` |
-| Business rule broken (open tasks, closed case, empty file…) | 409 |
+| Business rule broken (open tasks or child cases, cycle, unknown category, closed case, empty file…) | 409 |
 | Concurrent update (optimistic lock) | 409 |
 | Upload too large | 413 |
 

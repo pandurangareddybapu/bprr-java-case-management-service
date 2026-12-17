@@ -2,6 +2,7 @@ package com.bprr.casemanagement.platform.web;
 
 import com.bprr.casemanagement.shared.ResourceNotFoundException;
 import com.bprr.casemanagement.shared.BusinessRuleException;
+import com.bprr.casemanagement.shared.ForbiddenOperationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -21,6 +22,13 @@ public class GlobalExceptionHandler {
     ProblemDetail handleNotFound(ResourceNotFoundException ex) {
         var problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
         problem.setTitle("Resource not found");
+        return problem;
+    }
+
+    @ExceptionHandler(ForbiddenOperationException.class)
+    ProblemDetail handleForbidden(ForbiddenOperationException ex) {
+        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, ex.getMessage());
+        problem.setTitle("Operation not allowed");
         return problem;
     }
 

@@ -1,6 +1,5 @@
 package com.bprr.casemanagement.document;
 
-import com.bprr.casemanagement.dto.DocumentResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.core.io.Resource;

@@ -1,6 +1,5 @@
 package com.bprr.casemanagement.notification;
 
-import com.bprr.casemanagement.dto.NotificationResponse;
 import com.bprr.casemanagement.shared.PageResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;

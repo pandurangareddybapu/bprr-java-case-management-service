@@ -11,4 +11,11 @@ public interface CurrentUser {
 
     /** The logged-in username, or {@link #SYSTEM} when there is none. */
     String username();
+
+    /** Whether the current user has the given role (see {@link Roles}). Always false for {@link #SYSTEM}. */
+    boolean hasRole(String role);
+
+    default boolean isSystem() {
+        return SYSTEM.equals(username());
+    }
 }

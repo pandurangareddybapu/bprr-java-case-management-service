@@ -1,14 +1,17 @@
 package com.bprr.casemanagement.notification;
 
-import com.bprr.casemanagement.domain.CaseStatus;
-import com.bprr.casemanagement.domain.NotificationType;
+import com.bprr.casemanagement.cases.api.CaseStatus;
+import com.bprr.casemanagement.cases.api.events.CaseAssignedEvent;
+import com.bprr.casemanagement.cases.api.events.CaseClosedEvent;
+import com.bprr.casemanagement.cases.api.events.CaseCreatedEvent;
+import com.bprr.casemanagement.cases.api.events.CaseEscalatedEvent;
+import com.bprr.casemanagement.cases.api.events.CaseEvent;
+import com.bprr.casemanagement.cases.api.events.CaseReassignedEvent;
+import com.bprr.casemanagement.cases.api.events.CaseResolvedEvent;
+import com.bprr.casemanagement.cases.api.events.CaseStatusChangedEvent;
+import com.bprr.casemanagement.cases.api.events.TaskAssignedEvent;
+
 import com.bprr.casemanagement.escalation.EscalationProperties;
-import com.bprr.casemanagement.event.CaseDomainEvent;
-import com.bprr.casemanagement.event.CaseDomainEvent.CaseAssigned;
-import com.bprr.casemanagement.event.CaseDomainEvent.CaseCreated;
-import com.bprr.casemanagement.event.CaseDomainEvent.CaseEscalated;
-import com.bprr.casemanagement.event.CaseDomainEvent.CaseStatusChanged;
-import com.bprr.casemanagement.event.CaseDomainEvent.TaskAssigned;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -39,30 +42,36 @@ public class CaseNotificationListener {
 
     @TransactionalEventListener
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void on(CaseDomainEvent event) {
+    public void on(CaseEvent event) {
         try {
             switch (event) {
-                case CaseAssigned e -> notifyUnlessActor(e.assignee(), e, NotificationType.CASE_ASSIGNED,
+                case CaseAssignedEvent e -> notifyUnlessActor(e.assignee(), e, NotificationType.CASE_ASSIGNED,
                         "Case %s was assigned to you by %s.".formatted(e.caseNumber(), e.actor()));
+                case CaseReassignedEvent e -> notifyUnlessActor(e.assignee(), e, NotificationType.CASE_ASSIGNED,
+                        "Case %s was reassigned to you by %s: %s".formatted(e.caseNumber(), e.actor(), e.reason()));
                 // A move to ASSIGNED always comes with an assignment, which has its own notification.
-                case CaseStatusChanged e when e.to() == CaseStatus.ASSIGNED -> {
+                case CaseStatusChangedEvent e when e.to() == CaseStatus.ASSIGNED -> {
                 }
-                case CaseStatusChanged e -> notifyUnlessActor(e.assignee(), e, NotificationType.STATUS_CHANGED,
+                case CaseStatusChangedEvent e -> notifyUnlessActor(e.assignee(), e, NotificationType.STATUS_CHANGED,
                         "Case %s moved from %s to %s (by %s).".formatted(e.caseNumber(), e.from(), e.to(), e.actor()));
-                case CaseEscalated e -> {
+                case CaseEscalatedEvent e -> {
                     var recipients = new LinkedHashSet<String>();
                     if (e.assignee() != null) {
                         recipients.add(e.assignee());
                     }
                     recipients.addAll(escalation.notifyUsers());
-                    String message = "Case %s is overdue (due %s) and has been escalated."
-                            .formatted(e.caseNumber(), e.dueAt());
+                    String message = "Case %s has been escalated: %s".formatted(e.caseNumber(), e.reason());
                     recipients.forEach(r -> notifyUnlessActor(r, e, NotificationType.CASE_ESCALATED, message));
                 }
-                case TaskAssigned e -> notifyUnlessActor(e.assignee(), e, NotificationType.TASK_ASSIGNED,
+                case TaskAssignedEvent e -> notifyUnlessActor(e.assignee(), e, NotificationType.TASK_ASSIGNED,
                         "Task \"%s\" on case %s was assigned to you.".formatted(e.taskTitle(), e.caseNumber()));
-                case CaseCreated e -> {
-                    // Nothing to tell anyone yet; an assignment on creation sends its own event.
+                // Created: an assignment on creation sends its own event.
+                // Resolved/Closed: the status-change event already told the assignee.
+                case CaseCreatedEvent e -> {
+                }
+                case CaseResolvedEvent e -> {
+                }
+                case CaseClosedEvent e -> {
                 }
             }
         } catch (RuntimeException ex) {
@@ -70,9 +79,9 @@ public class CaseNotificationListener {
         }
     }
 
-    private void notifyUnlessActor(String recipient, CaseDomainEvent event, NotificationType type, String message) {
+    private void notifyUnlessActor(String recipient, CaseEvent event, NotificationType type, String message) {
         if (recipient != null && !Objects.equals(recipient, event.actor())) {
-            notifications.notify(recipient, event.caseId(), event.caseNumber(), type, message);
+            notifications.notify(recipient, event.caseId().value(), event.caseNumber(), type, message);
         }
     }
 }

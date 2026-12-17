@@ -483,5 +483,6 @@ module verification green, push.
 | Step | Status | Notes |
 |---|---|---|
 | 0 | ✅ Done | Maven multi-module build. `shared-kernel` holds `AuditableEntity`, the `CurrentUser` interface (Spring Security implementation in `platform`), `BusinessRuleException` (now with title and details), `ResourceNotFoundException` and `PageResponse`. Cross-cutting code moved to `application/.../platform`. Business code still in the application's old packages, excluded from `ModularityTest` until moved. 65 tests pass (62 existing plus 3 boundary tests). |
-| 1 | Next | Case Management module |
-| 2–7 | Planned | |
+| 1 | ✅ Done | `modules/case-management` (package `cases`) holds all case code in `api` / `application` / `domain` / `infrastructure` / `web`. Public API: enums, `CaseAccessApi`, `CaseSummary` and the sealed `CaseEvent` events. New: child cases with cycle and depth checks, categories, severity, `PENDING` and `ESCALATED` statuses (`PENDING_INFO` still accepted), per-type workflow rules, status and assignment history tables, teams with skills, routing rules with least-loaded assignment, `/assign` and `/reassign`. Old routes kept. Migration `db/migration/cases/V2026_12_17_1000__case_management_module.sql` renames `case_notes` to `case_comments`, renames the old status and backfills both history tables. Documents, notifications, escalation, metrics and reports still live in the application and use the case module directly until their steps; `ModularityTest` still excludes those packages. 94 tests pass (1 PostgreSQL test skipped without Docker). |
+| 2 | Next | SLA module |
+| 3–7 | Planned | |

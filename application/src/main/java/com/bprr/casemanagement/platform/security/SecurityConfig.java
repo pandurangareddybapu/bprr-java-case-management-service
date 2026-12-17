@@ -12,10 +12,10 @@ import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 
-import static com.bprr.casemanagement.platform.security.Roles.ADMIN;
-import static com.bprr.casemanagement.platform.security.Roles.CASE_WORKER;
-import static com.bprr.casemanagement.platform.security.Roles.SUPERVISOR;
-import static com.bprr.casemanagement.platform.security.Roles.VIEWER;
+import static com.bprr.casemanagement.shared.Roles.ADMIN;
+import static com.bprr.casemanagement.shared.Roles.CASE_WORKER;
+import static com.bprr.casemanagement.shared.Roles.SUPERVISOR;
+import static com.bprr.casemanagement.shared.Roles.VIEWER;
 
 /**
  * Who may call what.
@@ -47,6 +47,15 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/notifications/**").authenticated()
                         .requestMatchers("/api/v1/reports/**").hasAnyRole(SUPERVISOR, ADMIN)
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/cases/*/assignment").hasAnyRole(SUPERVISOR, ADMIN)
+                        .requestMatchers(HttpMethod.POST, "/api/v1/cases/*/assign", "/api/v1/cases/*/reassign")
+                                .hasAnyRole(SUPERVISOR, ADMIN)
+                        // Reference data: everyone may read it, only admins change categories, workflows and routing
+                        .requestMatchers(HttpMethod.GET, "/api/v1/case-categories/**", "/api/v1/case-workflows/**",
+                                "/api/v1/routing-rules/**", "/api/v1/teams/**")
+                                .hasAnyRole(VIEWER, CASE_WORKER, SUPERVISOR, ADMIN)
+                        .requestMatchers("/api/v1/case-categories/**", "/api/v1/case-workflows/**",
+                                "/api/v1/routing-rules/**").hasRole(ADMIN)
+                        .requestMatchers("/api/v1/teams/**").hasAnyRole(SUPERVISOR, ADMIN)
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/**").hasAnyRole(SUPERVISOR, ADMIN)
                         .requestMatchers(HttpMethod.GET, "/api/v1/**").hasAnyRole(VIEWER, CASE_WORKER, SUPERVISOR, ADMIN)
                         .requestMatchers("/api/v1/**").hasAnyRole(CASE_WORKER, SUPERVISOR, ADMIN)

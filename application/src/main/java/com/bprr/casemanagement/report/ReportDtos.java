@@ -1,8 +1,8 @@
 package com.bprr.casemanagement.report;
 
-import com.bprr.casemanagement.domain.CasePriority;
-import com.bprr.casemanagement.domain.CaseStatus;
-import com.bprr.casemanagement.domain.CaseType;
+import com.bprr.casemanagement.cases.api.CasePriority;
+import com.bprr.casemanagement.cases.api.CaseStatus;
+import com.bprr.casemanagement.cases.api.CaseType;
 
 import java.time.Instant;
 import java.util.List;

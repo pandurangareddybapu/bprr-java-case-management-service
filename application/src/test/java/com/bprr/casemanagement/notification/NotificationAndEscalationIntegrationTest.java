@@ -1,7 +1,7 @@
 package com.bprr.casemanagement.notification;
 
 import com.bprr.casemanagement.escalation.EscalationService;
-import com.bprr.casemanagement.repository.CaseRepository;
+import com.bprr.casemanagement.cases.infrastructure.CaseRepository;
 import com.bprr.casemanagement.support.IntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -60,7 +60,7 @@ class NotificationAndEscalationIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.unread").value(1));
 
         mvc.perform(patch("/api/v1/cases/{id}/status", caseId).with(worker("gina"))
-                .contentType("application/json").content("{\"status\":\"PENDING_INFO\"}"));
+                .contentType("application/json").content("{\"status\":\"PENDING\"}"));
         mvc.perform(get("/api/v1/notifications/unread-count").with(worker("gina")))
                 .andExpect(jsonPath("$.unread").value(1));
     }

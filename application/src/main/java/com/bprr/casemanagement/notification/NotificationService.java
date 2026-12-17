@@ -1,11 +1,7 @@
 package com.bprr.casemanagement.notification;
 
-import com.bprr.casemanagement.domain.Notification;
-import com.bprr.casemanagement.domain.NotificationType;
-import com.bprr.casemanagement.dto.NotificationResponse;
 import com.bprr.casemanagement.shared.PageResponse;
 import com.bprr.casemanagement.shared.ResourceNotFoundException;
-import com.bprr.casemanagement.repository.NotificationRepository;
 import com.bprr.casemanagement.shared.CurrentUser;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
