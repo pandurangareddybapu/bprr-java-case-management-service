@@ -1,0 +1,34 @@
+@startuml
+title <size:24>Case Administration and Reporting</size>
+
+set separator none
+top to bottom direction
+
+<style>
+  root {
+    BackgroundColor: #ffffff
+    FontColor: #444444
+  }
+</style>
+
+!include <C4/C4>
+!include <C4/C4_Context>
+!include <C4/C4_Component>
+
+System_Boundary("CaseManagementPlatform_boundary", "Case Management Platform", $tags="") {
+  Container_Boundary("CaseManagementPlatform.CaseManagementPlatform_boundary", "Case Management Platform", $tags="") {
+    Component(CaseManagementPlatform.CaseManagementPlatform.SLAManagement, "SLA Management", $techn="Module", $descr="", $tags="", $link="")
+    Component(CaseManagementPlatform.CaseManagementPlatform.CaseManagement, "Case Management", $techn="Module", $descr="", $tags="", $link="")
+    Component(CaseManagementPlatform.CaseManagementPlatform.CaseAdministrationandReporting, "Case Administration and Reporting", $techn="Module", $descr="", $tags="", $link="")
+  }
+
+}
+
+Rel(CaseManagementPlatform.CaseManagementPlatform.CaseManagement, CaseManagementPlatform.CaseManagementPlatform.SLAManagement, "listens to", $techn="", $tags="", $link="")
+Rel(CaseManagementPlatform.CaseManagementPlatform.CaseManagement, CaseManagementPlatform.CaseManagementPlatform.SLAManagement, "uses", $techn="", $tags="", $link="")
+Rel(CaseManagementPlatform.CaseManagementPlatform.CaseAdministrationandReporting, CaseManagementPlatform.CaseManagementPlatform.CaseManagement, "uses", $techn="", $tags="", $link="")
+Rel(CaseManagementPlatform.CaseManagementPlatform.CaseAdministrationandReporting, CaseManagementPlatform.CaseManagementPlatform.SLAManagement, "uses", $techn="", $tags="", $link="")
+
+SHOW_LEGEND(true)
+hide stereotypes
+@enduml

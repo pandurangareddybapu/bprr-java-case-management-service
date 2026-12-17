@@ -1,0 +1,31 @@
+== Case Management Platform
+plantuml::components.puml[,,format=svg]
+
+== Shared Kernel
+plantuml::module-shared.puml[,,format=svg]
+include::module-shared.adoc[]
+
+== SLA Management
+plantuml::module-sla.puml[,,format=svg]
+include::module-sla.adoc[]
+
+== Case Management
+plantuml::module-cases.puml[,,format=svg]
+include::module-cases.adoc[]
+
+== Case Administration and Reporting
+plantuml::module-admin.puml[,,format=svg]
+include::module-admin.adoc[]
+
+== Document Management
+plantuml::module-documents.puml[,,format=svg]
+include::module-documents.adoc[]
+
+== Platform
+plantuml::module-platform.puml[,,format=svg]
+include::module-platform.adoc[]
+
+== Notification Management
+plantuml::module-notifications.puml[,,format=svg]
+include::module-notifications.adoc[]
+

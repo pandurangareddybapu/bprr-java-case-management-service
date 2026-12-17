@@ -1,0 +1,10 @@
+[%autowidth.stretch, cols="h,a"]
+|===
+|Base package
+|`com.bprr.casemanagement.sla`
+|Spring components
+|_Services_
+
+* `c.b.c.s.api.SlaReportingApi` (via `c.b.c.s.application.SlaReportingService`)
+* `c.b.c.s.api.SlaApi` (via `c.b.c.s.application.SlaTrackingService`)
+|===

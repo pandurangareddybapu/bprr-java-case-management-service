@@ -1,0 +1,12 @@
+[%autowidth.stretch, cols="h,a"]
+|===
+|Base package
+|`com.bprr.casemanagement.notifications`
+|Bean references
+|* `c.b.c.c.api.CaseAccessApi` (in Case Management)
+* `c.b.c.s.CurrentUser` (in Shared Kernel)
+|Events listened to
+|* `c.b.c.c.api.events.CaseEvent` (async) 
+* `c.b.c.s.api.events.SlaEvent` (async) 
+* `c.b.c.d.api.events.DocumentEvent` (async) 
+|===

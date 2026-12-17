@@ -30,3 +30,9 @@ target/
 *.iml
 .vscode/
 .DS_Store
+
+# Local document storage
+data/
+
+# Local environment files (keep .env.example)
+.env

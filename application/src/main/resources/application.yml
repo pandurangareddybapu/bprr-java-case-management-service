@@ -1,0 +1,124 @@
+# Settings shared by every environment. Each environment adds its own file:
+#   application-local.yml  developer machine: in-memory database, HTTP Basic demo users, no Docker
+#   application-dev.yml    shared development environment (and docker-compose)
+#   application-sit.yml    system integration testing
+#   application-uat.yml    user acceptance testing
+#   application-prod.yml   production
+# Secrets (database password, storage keys, mail password…) only come from environment variables;
+# no file holds a real secret. The variables are listed in .env.example.
+spring:
+  application:
+    name: case-management-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/casemanagement}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate   # Flyway owns the schema; Hibernate only checks it matches the entities
+  flyway:
+    enabled: true
+  modulith:
+    events:
+      # Event publication registry = transactional outbox in our own database (table event_publication).
+      completion-mode: delete       # a publication is removed once its listener succeeded
+      externalization:
+        enabled: false              # events are never sent to a broker (Kafka, RabbitMQ…)
+      jdbc:
+        schema-initialization:
+          enabled: false            # Flyway creates the table
+      staleness:                    # publications not finished after this long are marked failed,
+        published: 10m              # then resubmitted by EventPublicationResubmitter
+        processing: 30m
+        resubmitted: 30m
+  threads:
+    virtual:
+      enabled: true        # virtual threads for requests, @Async and @Scheduled
+  task:
+    execution:
+      mode: force          # keep Boot's default executor although the notification module adds its own pool
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # The identity provider (Keycloak realm) that issues access tokens
+          issuer-uri: ${OAUTH2_ISSUER_URI:http://localhost:8180/realms/case-management}
+  servlet:
+    multipart:
+      max-file-size: ${MAX_UPLOAD_SIZE:20MB}
+      max-request-size: ${MAX_UPLOAD_SIZE:20MB}
+  # Email: set SPRING_MAIL_HOST (and SPRING_MAIL_PORT / _USERNAME / _PASSWORD) plus EMAIL_NOTIFICATIONS=true
+
+app:
+  security:
+    mode: jwt                       # jwt | basic (basic is for local runs only)
+  storage:
+    provider: ${STORAGE_PROVIDER:local}          # local | s3 | minio
+    local-root: ${STORAGE_DIR:./data/documents}
+    s3:                                           # for s3 and minio
+      bucket: ${STORAGE_BUCKET:case-documents}
+      region: ${STORAGE_REGION:us-east-1}
+      endpoint: ${STORAGE_ENDPOINT:}              # e.g. http://localhost:9000 for MinIO
+      access-key: ${STORAGE_ACCESS_KEY:}          # empty on AWS: default credential chain (IAM role…)
+      secret-key: ${STORAGE_SECRET_KEY:}
+      path-style-access: ${STORAGE_PATH_STYLE:false}   # true for MinIO
+      create-bucket: ${STORAGE_CREATE_BUCKET:false}
+  documents:
+    max-size: ${MAX_UPLOAD_SIZE:20MB}
+    # allowed-extensions: [pdf, png, jpg, jpeg, ...]   # defaults in DocumentProperties
+  notifications:
+    email-enabled: ${EMAIL_NOTIFICATIONS:false}
+    email-from: ${MAIL_FROM:case-management@localhost}
+    email-user-domain: ${MAIL_USER_DOMAIN:localhost}
+    base-url: ${APP_BASE_URL:http://localhost:8080}   # for links in emails
+    language: en
+    executor:                       # the notification module's own thread pool
+      core-size: 2
+      max-size: 8
+      queue-capacity: 500
+    retry:                          # failed emails: 1 min, 2, 4, 8… (max 1 h), 5 attempts in all
+      cron: "0 * * * * *"
+      max-attempts: 5
+      first-delay: 1m
+      multiplier: 2.0
+      max-delay: 1h
+  events:
+    resubmit:
+      cron: "30 */5 * * * *"        # hand events whose listener failed to it again (older than 5 min)
+  sla:
+    monitor:
+      enabled: true
+      cron: "0 */5 * * * *"         # check SLA clocks every 5 minutes (ShedLock: one instance at a time)
+  escalation:
+    notify-users: ${ESCALATION_NOTIFY_USERS:}   # told about every case escalation, besides the assignee
+
+server:
+  port: 8080
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true               # /actuator/health/liveness and /readiness for Kubernetes
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+logging:
+  # Adds the request's correlation id to every log line, e.g. [3f2a...]
+  pattern:
+    correlation: "[%X{correlationId:-}] "
+  # For JSON logs (e.g. in containers) set LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+

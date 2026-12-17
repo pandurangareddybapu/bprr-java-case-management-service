@@ -1,0 +1,33 @@
+@startuml
+title <size:24>Document Management</size>
+
+set separator none
+top to bottom direction
+
+<style>
+  root {
+    BackgroundColor: #ffffff
+    FontColor: #444444
+  }
+</style>
+
+!include <C4/C4>
+!include <C4/C4_Context>
+!include <C4/C4_Component>
+
+System_Boundary("CaseManagementPlatform_boundary", "Case Management Platform", $tags="") {
+  Container_Boundary("CaseManagementPlatform.CaseManagementPlatform_boundary", "Case Management Platform", $tags="") {
+    Component(CaseManagementPlatform.CaseManagementPlatform.SharedKernel, "Shared Kernel", $techn="Module", $descr="", $tags="", $link="")
+    Component(CaseManagementPlatform.CaseManagementPlatform.CaseManagement, "Case Management", $techn="Module", $descr="", $tags="", $link="")
+    Component(CaseManagementPlatform.CaseManagementPlatform.DocumentManagement, "Document Management", $techn="Module", $descr="", $tags="", $link="")
+  }
+
+}
+
+Rel(CaseManagementPlatform.CaseManagementPlatform.CaseManagement, CaseManagementPlatform.CaseManagementPlatform.SharedKernel, "uses", $techn="", $tags="", $link="")
+Rel(CaseManagementPlatform.CaseManagementPlatform.DocumentManagement, CaseManagementPlatform.CaseManagementPlatform.CaseManagement, "uses", $techn="", $tags="", $link="")
+Rel(CaseManagementPlatform.CaseManagementPlatform.DocumentManagement, CaseManagementPlatform.CaseManagementPlatform.SharedKernel, "uses", $techn="", $tags="", $link="")
+
+SHOW_LEGEND(true)
+hide stereotypes
+@enduml

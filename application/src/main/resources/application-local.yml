@@ -1,0 +1,27 @@
+# Developer machine: --spring.profiles.active=local
+# In-memory database, HTTP Basic login with the demo users below, no Keycloak, PostgreSQL or Docker needed.
+# Never use this profile in a shared environment: the app refuses to start with it in sit, uat or prod.
+spring:
+  datasource:
+    url: jdbc:h2:mem:casemanagement;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH
+    username: sa
+    password:
+  h2:
+    console:
+      enabled: true
+
+app:
+  security:
+    mode: basic
+    users:
+      # groups name the teams a user belongs to (like the Keycloak groups claim); create teams with these names
+      - { username: alice, password: alice, roles: [CASE_WORKER], groups: [Claims] }
+      - { username: bob, password: bob, roles: [CASE_WORKER], groups: [Complaints] }
+      - { username: sam, password: sam, roles: [SUPERVISOR], groups: [Claims, Complaints] }
+      - { username: admin, password: admin, roles: [ADMIN] }
+      - { username: victor, password: victor, roles: [VIEWER], groups: [Claims] }
+  sla:
+    monitor:
+      cron: "0 * * * * *"           # every minute, to see escalation quickly
+  escalation:
+    notify-users: sam

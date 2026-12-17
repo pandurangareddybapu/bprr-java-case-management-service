@@ -1,0 +1,15 @@
+# User acceptance testing: SPRING_PROFILES_ACTIVE=uat
+# Production-like; API docs stay on so testers can explore the API.
+logging:
+  structured:
+    format:
+      console: ecs
+
+management:
+  endpoint:
+    health:
+      show-details: when-authorized
+
+app:
+  storage:
+    provider: ${STORAGE_PROVIDER:s3}
