@@ -15,6 +15,14 @@ public interface CurrentUser {
     /** Whether the current user has the given role (see {@link Roles}). Always false for {@link #SYSTEM}. */
     boolean hasRole(String role);
 
+    /**
+     * The identity provider's groups of the current user (for example Keycloak groups), used to find the
+     * user's teams by name. Empty when the login carries no groups.
+     */
+    default java.util.Set<String> groups() {
+        return java.util.Set.of();
+    }
+
     default boolean isSystem() {
         return SYSTEM.equals(username());
     }

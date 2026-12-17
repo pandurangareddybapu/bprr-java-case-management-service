@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -33,11 +34,22 @@ class SecurityIntegrationTest extends IntegrationTest {
     }
 
     @Test
-    void viewerCanReadButNotWrite() throws Exception {
-        long id = createCase();
+    void viewerCanReadTheirTeamsCasesButNotWrite() throws Exception {
+        var team = mvc.perform(post("/api/v1/teams").with(supervisor()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Viewer team %s\"}".formatted(java.util.UUID.randomUUID())))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        long teamId = idOf(team);
+        mvc.perform(put("/api/v1/teams/{id}/members/victor", teamId).with(supervisor())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"available\":false}")).andExpect(status().isOk());
+        long id = createCase("{\"title\":\"Team case\",\"type\":\"CLAIM\",\"priority\":\"LOW\",\"teamId\":%d}"
+                .formatted(teamId));
+
         mvc.perform(get("/api/v1/cases/{id}", id).with(viewer())).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/cases/{id}", createCase()).with(viewer())).andExpect(status().isNotFound());
         mvc.perform(post("/api/v1/cases").with(viewer()).contentType(MediaType.APPLICATION_JSON).content(NEW_CASE))
                 .andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/cases/{id}/comments", id).with(viewer()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"text\":\"hi\"}")).andExpect(status().isForbidden());
     }
 
     @Test

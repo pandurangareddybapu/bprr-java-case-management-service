@@ -130,11 +130,12 @@ app:
   security:
     mode: basic
     users:
-      - { username: alice, password: alice, roles: [CASE_WORKER] }
-      - { username: bob, password: bob, roles: [CASE_WORKER] }
-      - { username: sam, password: sam, roles: [SUPERVISOR] }
+      # groups name the teams a user belongs to (like the Keycloak groups claim); create teams with these names
+      - { username: alice, password: alice, roles: [CASE_WORKER], groups: [Claims] }
+      - { username: bob, password: bob, roles: [CASE_WORKER], groups: [Complaints] }
+      - { username: sam, password: sam, roles: [SUPERVISOR], groups: [Claims, Complaints] }
       - { username: admin, password: admin, roles: [ADMIN] }
-      - { username: victor, password: victor, roles: [VIEWER] }
+      - { username: victor, password: victor, roles: [VIEWER], groups: [Claims] }
   sla:
     monitor:
       cron: "0 * * * * *"           # every minute, to see escalation quickly

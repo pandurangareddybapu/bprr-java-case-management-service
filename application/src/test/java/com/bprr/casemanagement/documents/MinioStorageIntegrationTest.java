@@ -47,7 +47,7 @@ class MinioStorageIntegrationTest extends IntegrationTest {
                 .andReturn();
         long doc = idOf(result.getResponse().getContentAsString());
 
-        mvc.perform(get("/api/v1/documents/{id}/download", doc).with(viewer()))
+        mvc.perform(get("/api/v1/documents/{id}/download", doc).with(admin()))
                 .andExpect(status().isOk())
                 .andExpect(content().string("stored in minio"));
     }

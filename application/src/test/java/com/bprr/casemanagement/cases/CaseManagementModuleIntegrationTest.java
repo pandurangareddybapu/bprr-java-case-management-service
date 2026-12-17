@@ -22,9 +22,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** Child cases, teams and routing, reassignment, workflow rules and categories. */
 class CaseManagementModuleIntegrationTest extends IntegrationTest {
 
-    private static RequestPostProcessor admin() {
-        return user("admin").roles("ADMIN");
-    }
 
     private static MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder request, String body) {
         return request.contentType(MediaType.APPLICATION_JSON).content(body);
@@ -67,7 +64,7 @@ class CaseManagementModuleIntegrationTest extends IntegrationTest {
         long parent = createCase();
         long child = createChild(parent);
 
-        mvc.perform(get("/api/v1/cases/{id}/children", parent).with(viewer()))
+        mvc.perform(get("/api/v1/cases/{id}/children", parent).with(admin()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[*].id", contains((int) child)));
 
@@ -115,7 +112,7 @@ class CaseManagementModuleIntegrationTest extends IntegrationTest {
         mvc.perform(delete("/api/v1/cases/{id}/parent", c).with(supervisor()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.parentCaseId").doesNotExist());
-        mvc.perform(get("/api/v1/cases/{id}/history", a).with(viewer()))
+        mvc.perform(get("/api/v1/cases/{id}/history", a).with(admin()))
                 .andExpect(jsonPath("$[*].eventType", hasItem("CHILD_REMOVED")));
     }
 
@@ -136,17 +133,17 @@ class CaseManagementModuleIntegrationTest extends IntegrationTest {
         long first = createCase(body);
         long second = createCase(body);
 
-        mvc.perform(get("/api/v1/cases/{id}", first).with(viewer()))
+        mvc.perform(get("/api/v1/cases/{id}", first).with(admin()))
                 .andExpect(jsonPath("$.assignee").value("router-a"))
                 .andExpect(jsonPath("$.teamId").value(team))
                 .andExpect(jsonPath("$.status").value("ASSIGNED"))
                 .andExpect(jsonPath("$.category").value(category));
-        mvc.perform(get("/api/v1/cases/{id}", second).with(viewer()))
+        mvc.perform(get("/api/v1/cases/{id}", second).with(admin()))
                 .andExpect(jsonPath("$.assignee").value("router-b"));
-        mvc.perform(get("/api/v1/cases/{id}/assignments", first).with(viewer()))
+        mvc.perform(get("/api/v1/cases/{id}/assignments", first).with(admin()))
                 .andExpect(jsonPath("$", hasSize(1)))
                 .andExpect(jsonPath("$[0].type").value("AUTOMATIC"));
-        mvc.perform(get("/api/v1/cases").param("teamId", String.valueOf(team)).with(viewer()))
+        mvc.perform(get("/api/v1/cases").param("teamId", String.valueOf(team)).with(admin()))
                 .andExpect(jsonPath("$.content", hasSize(2)));
     }
 
@@ -167,7 +164,7 @@ class CaseManagementModuleIntegrationTest extends IntegrationTest {
                         "{\"assignee\":\"bob\",\"reason\":\"holiday\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.assignee").value("bob"));
-        mvc.perform(get("/api/v1/cases/{id}/assignments", caseId).with(viewer()))
+        mvc.perform(get("/api/v1/cases/{id}/assignments", caseId).with(admin()))
                 .andExpect(jsonPath("$[*].type", contains("MANUAL", "REASSIGNMENT")))
                 .andExpect(jsonPath("$[1].reason").value("holiday"));
     }
@@ -184,7 +181,7 @@ class CaseManagementModuleIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.status").value("ESCALATED"))
                 .andExpect(jsonPath("$.escalatedAt").isNotEmpty());
 
-        mvc.perform(get("/api/v1/cases/{id}/workflow", caseId).with(viewer()))
+        mvc.perform(get("/api/v1/cases/{id}/workflow", caseId).with(admin()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ESCALATED"))
                 .andExpect(jsonPath("$.allowedNextStatuses", hasItem("IN_PROGRESS")))
@@ -203,7 +200,7 @@ class CaseManagementModuleIntegrationTest extends IntegrationTest {
 
     @Test
     void categoriesAreValidatedAndOnlyAdminsChangeThem() throws Exception {
-        mvc.perform(get("/api/v1/case-categories").with(viewer()))
+        mvc.perform(get("/api/v1/case-categories").with(admin()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[*].code", hasItem("BILLING")));
         mvc.perform(json(post("/api/v1/case-categories").with(supervisor()), "{\"code\":\"X\",\"name\":\"X\"}"))
@@ -237,7 +234,7 @@ class CaseManagementModuleIntegrationTest extends IntegrationTest {
         assign(caseId, "alice");
         changeStatus(caseId, "IN_PROGRESS", 200);
         changeStatus(caseId, "PENDING_INFO", 200);
-        mvc.perform(get("/api/v1/cases/{id}", caseId).with(viewer()))
+        mvc.perform(get("/api/v1/cases/{id}", caseId).with(admin()))
                 .andExpect(jsonPath("$.status").value("PENDING"));
     }
 }

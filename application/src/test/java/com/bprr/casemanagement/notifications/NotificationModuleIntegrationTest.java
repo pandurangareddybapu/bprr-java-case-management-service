@@ -53,9 +53,6 @@ class NotificationModuleIntegrationTest extends IntegrationTest {
         assertThat(context.containsBean("applicationTaskExecutor")).isTrue();
     }
 
-    private static RequestPostProcessor admin() {
-        return user("admin").roles("ADMIN");
-    }
 
     private static MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder request, String body) {
         return request.contentType(MediaType.APPLICATION_JSON).content(body);
@@ -201,7 +198,7 @@ class NotificationModuleIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.content[0].status").value("SENT"))
                 .andExpect(jsonPath("$.content[0].channel").value("IN_APP"));
         mvc.perform(get("/api/v1/notification-deliveries").with(viewer())).andExpect(status().isForbidden());
-        mvc.perform(get("/api/v1/notifications/preferences").with(viewer()))
+        mvc.perform(get("/api/v1/notifications/preferences").with(admin()))
                 .andExpect(jsonPath("$[*].channel", not(hasItem("SMS"))));
     }
 }

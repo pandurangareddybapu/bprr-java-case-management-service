@@ -46,13 +46,14 @@ public class CaseApplicationService {
     private final CaseDomainService domain;
     private final CaseModuleProperties properties;
     private final CaseSlaSynchronizer slaSync;
+    private final CaseAccessPolicy access;
     private final Clock clock;
 
     CaseApplicationService(CaseRepository cases, CaseRelationshipRepository relationships, CaseQueries queries,
                            CaseCategoryService categories, CaseAssignmentService assignments,
                            CaseHistoryService history, CaseEventPublisher events, CaseViewMapper mapper,
                            CaseDomainService domain, CaseModuleProperties properties, CaseSlaSynchronizer slaSync,
-                           Clock clock) {
+                           CaseAccessPolicy access, Clock clock) {
         this.cases = cases;
         this.relationships = relationships;
         this.queries = queries;
@@ -64,6 +65,7 @@ public class CaseApplicationService {
         this.domain = domain;
         this.properties = properties;
         this.slaSync = slaSync;
+        this.access = access;
         this.clock = clock;
     }
 
@@ -90,13 +92,14 @@ public class CaseApplicationService {
 
     @Transactional(readOnly = true)
     public CaseView getByNumber(String caseNumber) {
-        return cases.findByCaseNumber(caseNumber).map(this::view)
+        return cases.findByCaseNumber(caseNumber).filter(access::canSee).map(this::view)
                 .orElseThrow(() -> new ResourceNotFoundException("Case", caseNumber));
     }
 
     @Transactional(readOnly = true)
     public PageResponse<CaseView> search(CaseSearchCriteria criteria, Pageable pageable) {
-        var page = cases.findAll(CaseSpecifications.matching(criteria, Instant.now(clock)), pageable);
+        var page = cases.findAll(CaseSpecifications.matching(criteria, Instant.now(clock))
+                .and(CaseAccessPolicy.visibleTo(access.scope())), pageable);
         Map<Long, Long> parents = parentsOf(page.getContent().stream().map(CaseFile::getId).toList());
         var sla = mapper.slaOf(page.getContent());
         return PageResponse.of(page, c -> mapper.toView(c, parents.get(c.getId()), sla.get(CaseId.of(c.getId()))));
@@ -105,7 +108,9 @@ public class CaseApplicationService {
     @Transactional(readOnly = true)
     public List<CaseView> children(Long parentId) {
         queries.require(parentId);
+        var scope = access.scope();
         var children = cases.findAllById(relationships.findChildIds(parentId)).stream()
+                .filter(c -> access.canSee(c, scope))
                 .sorted((a, b) -> a.getId().compareTo(b.getId()))
                 .toList();
         var sla = mapper.slaOf(children);
@@ -170,7 +175,7 @@ public class CaseApplicationService {
         history.record(child, CaseEventType.PARENT_CHANGED, str(previousParent), parent.getCaseNumber(), null);
         history.record(parent, CaseEventType.CHILD_ADDED, null, child.getCaseNumber(), null);
         if (previousParent != null) {
-            history.record(queries.require(previousParent), CaseEventType.CHILD_REMOVED, child.getCaseNumber(), null, null);
+            history.record(queries.load(previousParent), CaseEventType.CHILD_REMOVED, child.getCaseNumber(), null, null);
         }
         return mapper.toView(child, parentId);
     }
@@ -178,7 +183,7 @@ public class CaseApplicationService {
     public CaseView removeParent(Long childId) {
         var child = queries.require(childId);
         relationships.findByChildCaseId(childId).ifPresent(r -> {
-            var parent = queries.require(r.getParentCaseId());
+            var parent = queries.load(r.getParentCaseId());
             relationships.delete(r);
             history.record(child, CaseEventType.PARENT_CHANGED, parent.getCaseNumber(), null, null);
             history.record(parent, CaseEventType.CHILD_REMOVED, child.getCaseNumber(), null, null);

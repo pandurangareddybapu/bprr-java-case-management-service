@@ -15,6 +15,8 @@ public interface CaseTaskRepository extends JpaRepository<CaseTask, Long> {
 
     Optional<CaseTask> findByIdAndCaseFileId(Long id, Long caseId);
 
+    boolean existsByCaseFileIdAndAssignee(Long caseId, String assignee);
+
     long countByCaseFileIdAndStatusIn(Long caseId, Collection<TaskStatus> statuses);
 
     @EntityGraph(attributePaths = "caseFile")

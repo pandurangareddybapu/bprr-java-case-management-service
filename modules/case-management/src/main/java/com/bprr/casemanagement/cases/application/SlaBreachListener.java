@@ -10,7 +10,9 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * Moves a case to ESCALATED when the SLA module reports a breach whose escalation level asks for it.
- * Runs after the SLA change committed, in its own transaction.
+ * Runs after the SLA change committed, in its own transaction. A failure (for example a user saving the
+ * same case at that moment) is let through: the event stays in the event publication registry and is
+ * handed to this listener again. Escalating is idempotent, so a repeat does no harm.
  */
 @Component
 class SlaBreachListener {
@@ -29,14 +31,10 @@ class SlaBreachListener {
         if (!event.escalateCase()) {
             return;
         }
-        try {
-            boolean escalated = workflow.escalate(event.caseId().value(),
-                    "SLA breached: %s deadline %s missed".formatted(event.kind().name().toLowerCase(), event.deadline()));
-            if (!escalated) {
-                log.debug("Case {} was not escalated (already escalated or no longer open)", event.caseNumber());
-            }
-        } catch (RuntimeException ex) {
-            log.error("Could not escalate case {} after an SLA breach", event.caseNumber(), ex);
+        boolean escalated = workflow.escalate(event.caseId().value(),
+                "SLA breached: %s deadline %s missed".formatted(event.kind().name().toLowerCase(), event.deadline()));
+        if (!escalated) {
+            log.debug("Case {} was not escalated (already escalated or no longer open)", event.caseNumber());
         }
     }
 }

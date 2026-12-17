@@ -22,6 +22,7 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -36,9 +37,6 @@ class AdminReportingIntegrationTest extends IntegrationTest {
 
     private String category;
 
-    private static RequestPostProcessor admin() {
-        return user("admin").roles("ADMIN");
-    }
 
     private static MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder request, String body) {
         return request.contentType(MediaType.APPLICATION_JSON).content(body);
@@ -90,6 +88,9 @@ class AdminReportingIntegrationTest extends IntegrationTest {
         long team = idOf(mvc.perform(json(post("/api/v1/teams").with(supervisor()),
                         "{\"name\":\"Report team %s\"}".formatted(category)))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+        // sam supervises the team (not available for routing), so he can assign its cases
+        mvc.perform(json(put("/api/v1/teams/{id}/members/sam", team).with(supervisor()),
+                "{\"available\":false}")).andExpect(status().isOk());
         long first = createCase("{\"title\":\"t\",\"type\":\"CLAIM\",\"priority\":\"LOW\",\"category\":\"%s\","
                 .formatted(category) + "\"teamId\":%d}".formatted(team));
         createCase("{\"title\":\"t\",\"type\":\"CLAIM\",\"priority\":\"LOW\",\"category\":\"%s\",\"teamId\":%d}"

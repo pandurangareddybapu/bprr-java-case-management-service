@@ -53,20 +53,20 @@ class DocumentModuleIntegrationTest extends IntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         assertThat(idOf(second)).isEqualTo(first);
 
-        mvc.perform(get("/api/v1/cases/{id}/documents", caseId).with(viewer())).andExpect(jsonPath("$", hasSize(1)));
-        mvc.perform(get("/api/v1/documents/{id}/versions", first).with(viewer()))
+        mvc.perform(get("/api/v1/cases/{id}/documents", caseId).with(admin())).andExpect(jsonPath("$", hasSize(1)));
+        mvc.perform(get("/api/v1/documents/{id}/versions", first).with(admin()))
                 .andExpect(jsonPath("$[*].versionNumber", org.hamcrest.Matchers.contains(2, 1)))
                 .andExpect(jsonPath("$[1].originalName").value("notes.txt"))
                 .andExpect(jsonPath("$[0].uploadedBy").value("alice"));
-        mvc.perform(get("/api/v1/documents/{id}/download", first).with(viewer()))
+        mvc.perform(get("/api/v1/documents/{id}/download", first).with(admin()))
                 .andExpect(content().string("version two!"));
-        mvc.perform(get("/api/v1/documents/{id}/download", first).param("version", "1").with(viewer()))
+        mvc.perform(get("/api/v1/documents/{id}/download", first).param("version", "1").with(admin()))
                 .andExpect(content().string("version one"))
                 .andExpect(header().string("Content-Disposition", containsString("attachment")))
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"));
-        mvc.perform(get("/api/v1/documents/{id}/download", first).param("version", "9").with(viewer()))
+        mvc.perform(get("/api/v1/documents/{id}/download", first).param("version", "9").with(admin()))
                 .andExpect(status().isNotFound());
-        mvc.perform(get("/api/v1/cases/{id}/history", caseId).with(viewer()))
+        mvc.perform(get("/api/v1/cases/{id}/history", caseId).with(admin()))
                 .andExpect(jsonPath("$[*].newValue", hasItem("notes.txt (version 2)")));
     }
 
@@ -97,13 +97,13 @@ class DocumentModuleIntegrationTest extends IntegrationTest {
         mvc.perform(multipart("/api/v1/cases/{id}/documents", caseId).file(file("contract.pdf", PDF)).with(alice()))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail", containsString("archived")));
-        mvc.perform(get("/api/v1/documents/{id}/download", archived).with(viewer())).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/documents/{id}/download", archived).with(admin())).andExpect(status().isOk());
 
         long deleted = upload(caseId, "draft.txt", "draft".getBytes());
         mvc.perform(delete("/api/v1/documents/{id}", deleted).with(alice())).andExpect(status().isForbidden());
         mvc.perform(delete("/api/v1/documents/{id}", deleted).with(supervisor())).andExpect(status().isNoContent());
-        mvc.perform(get("/api/v1/documents/{id}", deleted).with(viewer())).andExpect(status().isNotFound());
-        mvc.perform(get("/api/v1/cases/{id}/documents", caseId).with(viewer()))
+        mvc.perform(get("/api/v1/documents/{id}", deleted).with(admin())).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/cases/{id}/documents", caseId).with(admin()))
                 .andExpect(jsonPath("$[*].fileName", org.hamcrest.Matchers.contains("contract.pdf")));
         assertThat(jdbc.queryForObject("select status from documents where id = ?", String.class, deleted))
                 .isEqualTo("DELETED");
@@ -121,7 +121,7 @@ class DocumentModuleIntegrationTest extends IntegrationTest {
         long caseId = createCase();
         assign(caseId, "alice");
         long doc = upload(caseId, "evidence.txt", "evidence".getBytes());
-        mvc.perform(get("/api/v1/documents/{id}", doc).with(viewer())).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/documents/{id}", doc).with(admin())).andExpect(status().isOk());
         mvc.perform(get("/api/v1/documents/{id}/download", doc).with(alice())).andExpect(status().isOk());
 
         mvc.perform(get("/api/v1/documents/{id}/access-history", doc).with(viewer())).andExpect(status().isForbidden());
@@ -130,7 +130,7 @@ class DocumentModuleIntegrationTest extends IntegrationTest {
         assertThat((java.util.List<String>) JsonPath.read(history, "$.content[*].action"))
                 .containsExactly("DOWNLOAD", "VIEW");
         assertThat((java.util.List<String>) JsonPath.read(history, "$.content[*].username"))
-                .containsExactly("alice", "victor");
+                .containsExactly("alice", "admin");
 
         changeStatus(caseId, "RESOLVED", 200);
         changeStatus(caseId, "CLOSED", 200);
@@ -138,7 +138,7 @@ class DocumentModuleIntegrationTest extends IntegrationTest {
                         .with(alice()))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail", containsString("reopen")));
-        mvc.perform(get("/api/v1/documents/{id}/download", doc).with(viewer())).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/documents/{id}/download", doc).with(admin())).andExpect(status().isOk());
     }
 
     @Test
@@ -159,9 +159,9 @@ class DocumentModuleIntegrationTest extends IntegrationTest {
         long caseA = createCase();
         long caseB = createCase();
         long doc = upload(caseA, "a.txt", "a".getBytes());
-        mvc.perform(get("/api/v1/cases/{c}/documents/{d}/content", caseB, doc).with(viewer()))
+        mvc.perform(get("/api/v1/cases/{c}/documents/{d}/content", caseB, doc).with(admin()))
                 .andExpect(status().isNotFound());
-        mvc.perform(get("/api/v1/cases/{c}/documents/{d}/content", caseA, doc).with(viewer()))
+        mvc.perform(get("/api/v1/cases/{c}/documents/{d}/content", caseA, doc).with(admin()))
                 .andExpect(status().isOk());
     }
 }

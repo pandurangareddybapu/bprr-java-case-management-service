@@ -71,6 +71,7 @@ public class CaseTaskService {
     }
 
     public TaskView update(Long caseId, Long taskId, UpdateTask command) {
+        queries.require(caseId);
         var task = tasks.findByIdAndCaseFileId(taskId, caseId)
                 .orElseThrow(() -> new ResourceNotFoundException("Task", taskId));
         if (!task.getStatus().isOpen()) {

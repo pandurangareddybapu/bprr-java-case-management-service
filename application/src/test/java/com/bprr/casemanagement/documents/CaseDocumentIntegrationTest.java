@@ -34,10 +34,10 @@ class CaseDocumentIntegrationTest extends IntegrationTest {
                 .andReturn();
         long docId = idOf(upload.getResponse().getContentAsString());
 
-        mvc.perform(get("/api/v1/cases/{id}/documents", caseId).with(viewer()))
+        mvc.perform(get("/api/v1/cases/{id}/documents", caseId).with(admin()))
                 .andExpect(jsonPath("$", hasSize(1)));
 
-        mvc.perform(get("/api/v1/cases/{id}/documents/{doc}/content", caseId, docId).with(viewer()))
+        mvc.perform(get("/api/v1/cases/{id}/documents/{doc}/content", caseId, docId).with(admin()))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Content-Disposition",
                         org.hamcrest.Matchers.startsWith("attachment;")))
@@ -45,7 +45,7 @@ class CaseDocumentIntegrationTest extends IntegrationTest {
 
         mvc.perform(delete("/api/v1/cases/{id}/documents/{doc}", caseId, docId).with(supervisor()))
                 .andExpect(status().isNoContent());
-        mvc.perform(get("/api/v1/cases/{id}/documents/{doc}/content", caseId, docId).with(viewer()))
+        mvc.perform(get("/api/v1/cases/{id}/documents/{doc}/content", caseId, docId).with(admin()))
                 .andExpect(status().isNotFound());
     }
 

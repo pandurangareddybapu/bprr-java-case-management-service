@@ -26,6 +26,7 @@ import com.bprr.casemanagement.shared.CaseId;
 import com.bprr.casemanagement.shared.CurrentUser;
 import com.bprr.casemanagement.shared.PageResponse;
 import com.bprr.casemanagement.shared.ResourceNotFoundException;
+import com.bprr.casemanagement.shared.StorageUnavailableException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -132,8 +133,8 @@ public class DocumentService {
         MessageDigest digest = sha256();
         try (InputStream in = new DigestInputStream(file.getInputStream(), digest)) {
             storage.store(objectKey, new NoCloseInputStream(in), file.getSize(), contentType);
-        } catch (IOException e) {
-            throw new UncheckedIOException("Could not store the document", e);
+        } catch (IOException | RuntimeException e) {
+            throw new StorageUnavailableException("The document store is not available; please try again later.", e);
         }
         // If the database transaction fails, remove the object so storage does not fill with orphans.
         afterRollback(() -> deleteQuietly(objectKey));
@@ -194,8 +195,8 @@ public class DocumentService {
             return new DocumentContent(document.getFileName(), version.getContentType(), version.getSizeBytes(), resource);
         } catch (FileNotFoundException e) {
             throw new ResourceNotFoundException("Content of document", documentId);
-        } catch (IOException e) {
-            throw new UncheckedIOException("Could not read the document", e);
+        } catch (IOException | RuntimeException e) {
+            throw new StorageUnavailableException("The document store is not available; please try again later.", e);
         }
     }
 
@@ -245,7 +246,7 @@ public class DocumentService {
 
     private CaseSummary requireViewable(Long caseId) {
         CaseId id = CaseId.of(caseId);
-        if (!caseAccess.canView(id, currentUser.username())) {
+        if (!caseAccess.canView(id)) {
             throw new ResourceNotFoundException("Case", caseId);
         }
         return caseAccess.find(id).orElseThrow(() -> new ResourceNotFoundException("Case", caseId));
@@ -253,7 +254,7 @@ public class DocumentService {
 
     private CaseSummary requireModifiable(Long caseId) {
         CaseSummary summary = requireViewable(caseId);
-        if (!caseAccess.canModify(summary.id(), currentUser.username())) {
+        if (!caseAccess.canModify(summary.id())) {
             throw new BusinessRuleException("Case %s is %s; reopen it to change its documents."
                     .formatted(summary.caseNumber(), summary.status().name().toLowerCase()));
         }

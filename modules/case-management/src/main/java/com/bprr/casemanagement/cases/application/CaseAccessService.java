@@ -3,7 +3,6 @@ package com.bprr.casemanagement.cases.application;
 import com.bprr.casemanagement.cases.api.CaseAccessApi;
 import com.bprr.casemanagement.cases.api.CaseActivity;
 import com.bprr.casemanagement.cases.api.CaseActivityApi;
-import com.bprr.casemanagement.cases.api.CaseStatus;
 import com.bprr.casemanagement.cases.domain.CaseEventType;
 import com.bprr.casemanagement.shared.ResourceNotFoundException;
 import org.springframework.transaction.annotation.Propagation;
@@ -25,23 +24,24 @@ class CaseAccessService implements CaseAccessApi, CaseActivityApi {
     private final CaseRepository cases;
     private final CaseRelationshipRepository relationships;
     private final CaseHistoryService history;
+    private final CaseAccessPolicy access;
 
-    CaseAccessService(CaseRepository cases, CaseRelationshipRepository relationships, CaseHistoryService history) {
+    CaseAccessService(CaseRepository cases, CaseRelationshipRepository relationships, CaseHistoryService history,
+                      CaseAccessPolicy access) {
         this.cases = cases;
         this.relationships = relationships;
         this.history = history;
-    }
-
-    /** Every authenticated role may currently see every case; team-level rules come with step 6. */
-    @Override
-    public boolean canView(CaseId caseId, String username) {
-        return username != null && exists(caseId);
+        this.access = access;
     }
 
     @Override
-    public boolean canModify(CaseId caseId, String username) {
-        return username != null && cases.findById(caseId.value())
-                .map(c -> c.getStatus() != CaseStatus.CLOSED).orElse(false);
+    public boolean canView(CaseId caseId) {
+        return cases.findById(caseId.value()).map(access::canSee).orElse(false);
+    }
+
+    @Override
+    public boolean canModify(CaseId caseId) {
+        return cases.findById(caseId.value()).map(access::canModify).orElse(false);
     }
 
     @Override

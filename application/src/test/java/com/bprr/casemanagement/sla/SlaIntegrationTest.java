@@ -34,16 +34,13 @@ class SlaIntegrationTest extends IntegrationTest {
     @Autowired
     SlaMonitorService monitor;
 
-    private static RequestPostProcessor admin() {
-        return user("admin").roles("ADMIN");
-    }
 
     private static MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder request, String body) {
         return request.contentType(MediaType.APPLICATION_JSON).content(body);
     }
 
     private String caseJson(long id) throws Exception {
-        return mvc.perform(get("/api/v1/cases/{id}", id).with(viewer()))
+        return mvc.perform(get("/api/v1/cases/{id}", id).with(admin()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
     }
 
@@ -72,7 +69,7 @@ class SlaIntegrationTest extends IntegrationTest {
                 .isEqualTo(instant(json, "$.createdAt").plus(Duration.ofDays(3)))
                 .isEqualTo(instant(json, "$.dueAt"));
 
-        mvc.perform(get("/api/v1/sla/cases/{id}", id).with(viewer()))
+        mvc.perform(get("/api/v1/sla/cases/{id}", id).with(admin()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.resolution.state").value("RUNNING"))
                 .andExpect(jsonPath("$.calendarName").value("24x7"));
@@ -85,14 +82,14 @@ class SlaIntegrationTest extends IntegrationTest {
         Instant originalDeadline = instant(caseJson(id), "$.sla.resolution.deadline");
 
         changeStatus(id, "IN_PROGRESS", 200);
-        mvc.perform(get("/api/v1/cases/{id}", id).with(viewer()))
+        mvc.perform(get("/api/v1/cases/{id}", id).with(admin()))
                 .andExpect(jsonPath("$.sla.response.state").value("MET"));
 
         changeStatus(id, "PENDING", 200);
         String paused = caseJson(id);
         assertThat((String) JsonPath.read(paused, "$.sla.resolution.state")).isEqualTo("PAUSED");
         assertThat((Object) JsonPath.read(paused, "$.dueAt")).isNull();
-        mvc.perform(get("/api/v1/cases").param("overdue", "true").with(viewer()))
+        mvc.perform(get("/api/v1/cases").param("overdue", "true").with(admin()))
                 .andExpect(jsonPath("$.content[*].id", org.hamcrest.Matchers.not(hasItem((int) id))));
 
         changeStatus(id, "IN_PROGRESS", 200);
@@ -109,7 +106,7 @@ class SlaIntegrationTest extends IntegrationTest {
 
         monitor.runOnce();
 
-        mvc.perform(get("/api/v1/cases/{id}", id).with(viewer()))
+        mvc.perform(get("/api/v1/cases/{id}", id).with(admin()))
                 .andExpect(jsonPath("$.status").value("ASSIGNED"))
                 .andExpect(jsonPath("$.sla.resolution.escalationLevel").value(1));
         mvc.perform(get("/api/v1/notifications").with(worker("ivy")))
@@ -127,7 +124,7 @@ class SlaIntegrationTest extends IntegrationTest {
 
         monitor.runOnce();
 
-        mvc.perform(get("/api/v1/cases/{id}", id).with(viewer()))
+        mvc.perform(get("/api/v1/cases/{id}", id).with(admin()))
                 .andExpect(jsonPath("$.status").value("ASSIGNED"))
                 .andExpect(jsonPath("$.sla.response.state").value("BREACHED"));
         mvc.perform(get("/api/v1/sla/breaches").param("caseId", String.valueOf(id)).with(supervisor()))
@@ -191,7 +188,7 @@ class SlaIntegrationTest extends IntegrationTest {
         long id = createCase("{\"title\":\"Office\",\"type\":\"CLAIM\",\"priority\":\"HIGH\",\"category\":\"%s\"}"
                 .formatted(category));
 
-        mvc.perform(get("/api/v1/sla/cases/{id}", id).with(viewer()))
+        mvc.perform(get("/api/v1/sla/cases/{id}", id).with(admin()))
                 .andExpect(jsonPath("$.policyName").value("Policy " + category))
                 .andExpect(jsonPath("$.calendarName").value("Office " + category))
                 .andExpect(jsonPath("$.response").doesNotExist())

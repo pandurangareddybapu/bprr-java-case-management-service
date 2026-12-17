@@ -239,7 +239,8 @@ signature, expiry and issuer, and stores no passwords.
 | Assign or reassign a case, escalate by hand | | | ✅ | ✅ |
 | Manage teams and their members | | | ✅ | ✅ |
 | Manage categories, workflow rules and routing rules | | | | ✅ |
-| Read a case's SLA | ✅ | ✅ | ✅ | ✅ |
+| A case's SLA (shown in the case itself) | ✅ | ✅ | ✅ | ✅ |
+| `GET /sla/cases/{id}` | | | ✅ | ✅ |
 | SLA policies, calendars, breaches, dashboard (read) | | | ✅ | ✅ |
 | Change SLA policies and calendars, run the monitor | | | | ✅ |
 | Delete parties and documents | | | ✅ | ✅ |
@@ -251,6 +252,25 @@ signature, expiry and issuer, and stores no passwords.
 
 Health, info, Prometheus metrics and Swagger are public. In production, keep `/actuator/prometheus`
 reachable only from the internal network (for example with an ingress rule).
+
+**Which cases each user sees** (decision D6; roles add up when a user has several):
+
+| Role | Cases visible |
+|---|---|
+| ADMIN | every case |
+| SUPERVISOR | their teams' cases, cases with no team yet (the intake queue), cases they are assigned to or opened |
+| CASE_WORKER | cases assigned to them, opened by them, of their teams, or with a task assigned to them |
+| VIEWER | their teams' cases, read-only |
+
+- A user's **teams** are the active teams they are a member of (`/teams/{id}/members`), plus active
+  teams named like one of their **groups**: the JWT `groups` claim (Keycloak group membership, full
+  paths such as `/Claims` are reduced to `Claims`), or `groups` of a basic-mode user in
+  `app.security.users`. The provided Keycloak realm has groups `Claims` and `Complaints`; create teams
+  with those names to use them.
+- A case outside the user's scope answers **404**, as if it did not exist; searches and child lists
+  leave it out. Documents, history, tasks, parties and comments follow the case.
+- Scheduled jobs and other work without a logged-in user see every case.
+- Administration dashboards and reports are for supervisors and admins and cover all cases.
 
 **Audit.** `createdBy`, `updatedBy` and every history entry record the logged-in username.
 
@@ -483,7 +503,7 @@ Base path `/api/v1`. Full interactive documentation is at `/swagger-ui.html`.
 | GET, POST, PUT | `/teams`, `/teams/{id}` | Teams |
 | PUT, DELETE | `/teams/{id}/members/{username}` | Add or change a member (skills, availability) / remove |
 | GET, POST, PUT, DELETE | `/routing-rules`, `/routing-rules/{id}` | Routing rules |
-| GET | `/sla/cases/{caseId}` | A case's response and resolution SLA |
+| GET | `/sla/cases/{caseId}` | A case's response and resolution SLA (supervisors and admins; others see it in the case) |
 | GET, POST, PUT, DELETE | `/sla/policies`, `/sla/policies/{id}` | SLA policies (delete only when unused) |
 | GET, POST, PUT | `/sla/calendars`, `/sla/calendars/{id}` | Business calendars |
 | GET | `/sla/breaches`, `/sla/escalations` | Missed deadlines and levels reached (`caseId`, `from`, `to`, paging) |
@@ -500,7 +520,10 @@ Base path `/api/v1`. Full interactive documentation is at `/swagger-ui.html`.
 | Not found (or not yours, for notifications) | 404 |
 | Disallowed status transition | 409, with `currentStatus`, `requestedStatus`, `allowedStatuses` |
 | Business rule broken (open tasks or child cases, cycle, unknown category, closed case, empty file…) | 409 |
-| Concurrent update (optimistic lock) | 409 |
+| Concurrent update (optimistic lock), e.g. two simultaneous assignments: one wins | 409 |
+| Database rule broken that the services did not catch (e.g. a duplicate) | 409 "Data conflict", without database details |
+| Case not visible to the user | 404 |
+| Document storage (disk, S3, MinIO) unavailable | 503 with `Retry-After: 30` |
 | Upload too large | 413 |
 
 ## 12. Configuration

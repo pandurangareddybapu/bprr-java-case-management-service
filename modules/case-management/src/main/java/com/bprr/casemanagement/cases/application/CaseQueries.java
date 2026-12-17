@@ -5,17 +5,26 @@ import com.bprr.casemanagement.cases.infrastructure.CaseRepository;
 import com.bprr.casemanagement.shared.ResourceNotFoundException;
 import org.springframework.stereotype.Component;
 
-/** Loads a case or fails with 404. */
+/** Loads cases for the module's services, applying the access rules of {@link CaseAccessPolicy}. */
 @Component
 public class CaseQueries {
 
     private final CaseRepository cases;
+    private final CaseAccessPolicy access;
 
-    public CaseQueries(CaseRepository cases) {
+    CaseQueries(CaseRepository cases, CaseAccessPolicy access) {
         this.cases = cases;
+        this.access = access;
     }
 
+    /** A case the current user may see; otherwise 404, as if it did not exist. */
     public CaseFile require(Long caseId) {
+        return cases.findById(caseId).filter(access::canSee)
+                .orElseThrow(() -> new ResourceNotFoundException("Case", caseId));
+    }
+
+    /** A case without the access check: only for internal steps on a case the user already reached. */
+    CaseFile load(Long caseId) {
         return cases.findById(caseId).orElseThrow(() -> new ResourceNotFoundException("Case", caseId));
     }
 }

@@ -14,12 +14,16 @@ public interface CaseAccessApi {
 
     Optional<CaseSummary> find(CaseId caseId);
 
-    /** Whether {@code username} may see the case and what belongs to it (documents, history…). */
-    boolean canView(CaseId caseId, String username);
+    /**
+     * Whether the current user may see the case and what belongs to it (documents, history…): admins see
+     * every case, supervisors their teams' and unassigned-to-team cases, workers the cases they are
+     * assigned to, opened, have a task on or that belong to their teams, viewers their teams' cases.
+     */
+    boolean canView(CaseId caseId);
 
     /**
-     * Whether {@code username} may change what belongs to the case (e.g. add or remove documents).
-     * Closed cases are read-only until they are reopened.
+     * Whether the current user may change what belongs to the case (e.g. add or remove documents): they
+     * can see it, are not only a viewer, and the case is not closed (closed cases are read-only).
      */
-    boolean canModify(CaseId caseId, String username);
+    boolean canModify(CaseId caseId);
 }

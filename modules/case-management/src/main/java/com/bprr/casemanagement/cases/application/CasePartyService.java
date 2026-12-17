@@ -44,6 +44,7 @@ public class CasePartyService {
     }
 
     public void remove(Long caseId, Long partyId) {
+        queries.require(caseId);
         var party = parties.findByIdAndCaseFileId(partyId, caseId)
                 .orElseThrow(() -> new ResourceNotFoundException("Party", partyId));
         history.record(party.getCaseFile(), CaseEventType.PARTY_REMOVED,

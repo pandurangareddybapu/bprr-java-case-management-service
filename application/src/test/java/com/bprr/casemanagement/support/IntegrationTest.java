@@ -38,6 +38,11 @@ public abstract class IntegrationTest {
         return user("sam").roles("SUPERVISOR");
     }
 
+    /** Sees every case: use it to check data, unless the test is about who may see what. */
+    protected static RequestPostProcessor admin() {
+        return user("admin").roles("ADMIN");
+    }
+
     protected static RequestPostProcessor viewer() {
         return user("victor").roles("VIEWER");
     }
