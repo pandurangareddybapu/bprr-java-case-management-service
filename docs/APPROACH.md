@@ -93,8 +93,24 @@ ops/
    metrics react with `@TransactionalEventListener` only once the change is committed. A failing
    notification can never undo a case change, and a rolled-back change sends no notification.
 6. **Time comes from an injected `Clock`**, so SLA logic is testable.
-7. **The user comes from the security context.** `createdBy`/`updatedBy` and history are filled
+7. **Other systems integrate only through the REST API.** There is no message broker
+   (no Kafka, RabbitMQ, JMS or similar). See [Integration with other systems](#integration-with-other-systems).
+8. **The user comes from the security context.** `createdBy`/`updatedBy` and history are filled
    automatically with the logged-in username (`"system"` for the scheduled job).
+
+### Integration with other systems
+
+The service talks to other systems **only through REST APIs**:
+
+- **Inbound:** other services call this service's REST API (`/api/v1/...`), with an OAuth2 token
+  like any other client. A service account in Keycloak with the right role is enough.
+- **Outbound:** if this service ever needs data from, or needs to tell something to, another system,
+  it calls that system's REST API (for example with Spring's `RestClient`).
+- **No messaging:** case events are **not** published to Kafka, RabbitMQ, JMS or any other broker.
+  `CaseDomainEvent`s are in-process Spring application events. They stay inside this service and
+  are used only for its own notifications and metrics.
+- A system that needs to know about changes polls the REST API, for example
+  `GET /api/v1/cases?sort=updatedAt,desc` or `GET /api/v1/cases/{id}/history`.
 
 ## 4. Domain model
 
@@ -209,7 +225,7 @@ reachable only from the internal network (for example with an ingress rule).
 
 ## 8. Notifications and escalation (phase 6)
 
-**Domain events.** Services publish events from a sealed interface: `CaseCreated`, `CaseAssigned`,
+**Domain events** (in-process only, never sent outside the service). Services publish events from a sealed interface: `CaseCreated`, `CaseAssigned`,
 `CaseStatusChanged`, `CaseEscalated`, `TaskAssigned`. `CaseNotificationListener` handles them
 with a pattern-matching `switch`, after commit and in its own transaction.
 
