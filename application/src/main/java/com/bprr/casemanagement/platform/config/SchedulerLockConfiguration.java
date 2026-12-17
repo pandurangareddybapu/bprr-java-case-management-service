@@ -1,4 +1,4 @@
-package com.bprr.casemanagement.sla.infrastructure;
+package com.bprr.casemanagement.platform.config;
 
 import net.javacrumbs.shedlock.core.LockProvider;
 import net.javacrumbs.shedlock.provider.jdbctemplate.JdbcTemplateLockProvider;
@@ -9,12 +9,13 @@ import org.springframework.context.annotation.Configuration;
 import javax.sql.DataSource;
 
 /**
- * ShedLock: when several instances run, only one runs the SLA monitor at a time.
+ * ShedLock: when several instances run, each {@code @SchedulerLock} job (SLA monitor, notification
+ * retries, event resubmission) runs on only one of them at a time.
  * The lock lives in the {@code shedlock} table of the application's own database.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableSchedulerLock(defaultLockAtMostFor = "PT10M")
-class SchedulerLockConfiguration {
+public class SchedulerLockConfiguration {
 
     @Bean
     LockProvider lockProvider(DataSource dataSource) {

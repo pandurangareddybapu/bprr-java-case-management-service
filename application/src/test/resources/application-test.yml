@@ -14,3 +14,11 @@ app:
       enabled: false      # tests run the SLA monitor directly
   escalation:
     notify-users: sam
+  notifications:
+    executor:
+      async: false        # listeners run on the test thread, so assertions need no waiting
+    retry:
+      enabled: false      # tests run retries directly
+  events:
+    resubmit:
+      enabled: false

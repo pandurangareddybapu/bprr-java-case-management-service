@@ -1,4 +1,4 @@
-package com.bprr.casemanagement.notification;
+package com.bprr.casemanagement.notifications.domain;
 
 import com.bprr.casemanagement.shared.AuditableEntity;
 import jakarta.persistence.Column;
@@ -37,19 +37,30 @@ public class Notification extends AuditableEntity {
     @Column(nullable = false, length = 1000)
     private String message;
 
+    /** The event that caused it; with the recipient, unique. */
+    @Column(name = "event_id", length = 36)
+    private String eventId;
+
     @Column(name = "read_at")
     private Instant readAt;
 
     protected Notification() {
-        // for JPA
     }
 
-    public Notification(String recipient, Long caseId, String caseNumber, NotificationType type, String message) {
+    public Notification(String eventId, String recipient, Long caseId, String caseNumber, NotificationType type,
+                        String message) {
+        this.eventId = eventId;
         this.recipient = recipient;
         this.caseId = caseId;
         this.caseNumber = caseNumber;
         this.type = type;
-        this.message = message;
+        this.message = message.length() > 1000 ? message.substring(0, 997) + "..." : message;
+    }
+
+    public void markRead(Instant when) {
+        if (readAt == null) {
+            readAt = when;
+        }
     }
 
     public Long getId() {
@@ -76,13 +87,11 @@ public class Notification extends AuditableEntity {
         return message;
     }
 
-    public Instant getReadAt() {
-        return readAt;
+    public String getEventId() {
+        return eventId;
     }
 
-    public void markRead(Instant when) {
-        if (readAt == null) {
-            readAt = when;
-        }
+    public Instant getReadAt() {
+        return readAt;
     }
 }

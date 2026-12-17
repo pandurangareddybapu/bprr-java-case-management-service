@@ -11,9 +11,25 @@ spring:
       ddl-auto: validate   # Flyway owns the schema; Hibernate only checks it matches the entities
   flyway:
     enabled: true
+  modulith:
+    events:
+      # Event publication registry = transactional outbox in our own database (table event_publication).
+      completion-mode: delete       # a publication is removed once its listener succeeded
+      externalization:
+        enabled: false              # events are never sent to a broker (Kafka, RabbitMQ…)
+      jdbc:
+        schema-initialization:
+          enabled: false            # Flyway creates the table
+      staleness:                    # publications not finished after this long are marked failed,
+        published: 10m              # then resubmitted by EventPublicationResubmitter
+        processing: 30m
+        resubmitted: 30m
   threads:
     virtual:
       enabled: true        # virtual threads for requests, @Async and @Scheduled
+  task:
+    execution:
+      mode: force          # keep Boot's default executor although the notification module adds its own pool
   security:
     oauth2:
       resourceserver:
@@ -35,6 +51,21 @@ app:
     email-enabled: ${EMAIL_NOTIFICATIONS:false}
     email-from: ${MAIL_FROM:case-management@localhost}
     email-user-domain: ${MAIL_USER_DOMAIN:localhost}
+    base-url: ${APP_BASE_URL:http://localhost:8080}   # for links in emails
+    language: en
+    executor:                       # the notification module's own thread pool
+      core-size: 2
+      max-size: 8
+      queue-capacity: 500
+    retry:                          # failed emails: 1 min, 2, 4, 8… (max 1 h), 5 attempts in all
+      cron: "0 * * * * *"
+      max-attempts: 5
+      first-delay: 1m
+      multiplier: 2.0
+      max-delay: 1h
+  events:
+    resubmit:
+      cron: "30 */5 * * * *"        # hand events whose listener failed to it again (older than 5 min)
   sla:
     monitor:
       enabled: true

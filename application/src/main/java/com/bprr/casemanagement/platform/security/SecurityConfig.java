@@ -45,6 +45,12 @@ public class SecurityConfig {
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/h2-console/**").permitAll()
                         .requestMatchers("/api/v1/notifications/**").authenticated()
+                        // Notification set-up and delivery history: supervisors read, admins change
+                        .requestMatchers(HttpMethod.GET, "/api/v1/notification-templates/**",
+                                "/api/v1/notification-triggers/**", "/api/v1/notification-deliveries/**")
+                                .hasAnyRole(SUPERVISOR, ADMIN)
+                        .requestMatchers("/api/v1/notification-templates/**", "/api/v1/notification-triggers/**",
+                                "/api/v1/notification-deliveries/**").hasRole(ADMIN)
                         .requestMatchers("/api/v1/reports/**").hasAnyRole(SUPERVISOR, ADMIN)
                         // SLA: a case's SLA is readable like the case; the rest is for supervisors, changes for admins
                         .requestMatchers(HttpMethod.GET, "/api/v1/sla/cases/**")

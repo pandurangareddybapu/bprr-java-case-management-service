@@ -1,4 +1,4 @@
-package com.bprr.casemanagement.notification;
+package com.bprr.casemanagement.notifications;
 
 import com.bprr.casemanagement.sla.application.SlaMonitorService;
 import com.bprr.casemanagement.support.IntegrationTest;

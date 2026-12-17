@@ -242,7 +242,9 @@ signature, expiry and issuer, and stores no passwords.
 | Change SLA policies and calendars, run the monitor | | | | ✅ |
 | Delete parties and documents | | | ✅ | ✅ |
 | Reports | | | ✅ | ✅ |
-| Own notifications | ✅ | ✅ | ✅ | ✅ |
+| Own notifications and notification preferences | ✅ | ✅ | ✅ | ✅ |
+| Notification templates, triggers, delivery history (read) | | | ✅ | ✅ |
+| Change notification templates and triggers, retry emails | | | | ✅ |
 
 Health, info, Prometheus metrics and Swagger are public. In production, keep `/actuator/prometheus`
 reachable only from the internal network (for example with an ingress rule).
@@ -267,32 +269,55 @@ reachable only from the internal network (for example with an ingress rule).
   - The default `FileSystemDocumentStorage` writes under `STORAGE_DIR` (a Docker volume in compose).
     For multiple instances or cloud deployments, add an S3/MinIO implementation of the same interface.
 
-## 8. Notifications and escalation (phase 6)
+## 8. Notifications and escalation
 
-**Domain events** (in-process only, never sent outside the service). Services publish events from a sealed interface: `CaseCreated`, `CaseAssigned`,
-`CaseStatusChanged`, `CaseEscalated`, `TaskAssigned`. `CaseNotificationListener` handles them
-with a pattern-matching `switch`, after commit and in its own transaction.
+The Notification module (`modules/notification`, package `notifications`) only listens to the case
+and SLA modules' events; it never reads their tables.
 
-**Who is notified**
+**Events and the outbox.** Modules publish in-process events (`CaseCreatedEvent`, `CaseAssignedEvent`,
+`CaseReassignedEvent`, `CaseStatusChangedEvent`, `CaseEscalatedEvent`, `CaseResolvedEvent`,
+`CaseClosedEvent`, `TaskAssignedEvent`, `SlaApproachingEvent`, `SlaBreachedEvent`). Spring Modulith's
+**event publication registry** stores each event for a transactional listener in `event_publication`,
+in the same transaction as the change, and deletes it when the listener succeeds: a transactional
+outbox in our own database, with **no broker**. A listener that fails leaves its event there; after
+5 minutes `EventPublicationResubmitter` (ShedLock) hands it to the listener again, and Modulith's
+staleness check also recovers events whose listener never finished (for example after a crash).
 
-| Event | Recipient |
+**Listeners** run after commit, in their own transaction, on the module's own thread pool
+(`notificationExecutor`, `app.notifications.executor.*`), so a slow mail server never holds up
+requests or other background work.
+
+**Who is notified** is set per notification type by an administrator (`/notification-triggers`):
+on or off, recipient rules (`ASSIGNEE`, `PREVIOUS_ASSIGNEE`, `ESCALATION_CONTACTS` =
+`app.escalation.notify-users`, `LEVEL_USERS` = users named on the SLA escalation level) and named
+users. Defaults:
+
+| Type | Default recipients |
 |---|---|
-| Case assigned | the new assignee |
-| Case status changed | the case assignee |
-| Task assigned | the task assignee |
-| Case escalated | the case assignee and every user in `app.escalation.notify-users` (e.g. supervisors) |
-| SLA deadline approaching | the case assignee and the users named on the escalation level |
-| SLA deadline missed | the users named on the escalation level, plus the assignee when the case is not escalated |
+| `CASE_CREATED` | off |
+| `CASE_ASSIGNED`, `TASK_ASSIGNED` | the new assignee |
+| `CASE_REASSIGNED` | the new and the previous assignee |
+| `STATUS_CHANGED` | the case assignee (moves to ASSIGNED, ESCALATED, RESOLVED and CLOSED have their own types) |
+| `CASE_ESCALATED` | the assignee and the escalation contacts |
+| `CASE_RESOLVED`, `CASE_CLOSED` | the assignee |
+| `SLA_APPROACHING` | the assignee and the level's users |
+| `SLA_BREACHED` | the level's users, plus the assignee when the case is not escalated |
 
-Nobody is notified about their own action. A status change to ASSIGNED sends no separate notice,
-because the assignment already does.
+Nobody is notified about their own action.
 
-- **In-app:** saved in `notifications`. `GET /api/v1/notifications` (optionally `unreadOnly=true`),
-  `GET /unread-count`, `PATCH /{id}/read`, `POST /read-all`. Users only ever see their own.
-- **Email (optional):** set `EMAIL_NOTIFICATIONS=true` and `SPRING_MAIL_HOST`. Mail is sent in the
-  background (`@Async`). A username without `@` is mailed at `username@MAIL_USER_DOMAIN`.
-  A failed email is logged and never affects the request. docker-compose includes **Mailpit**
-  so you can see the emails.
+- **Preferences:** each user can turn any type off per channel (`GET`/`PUT /notifications/preferences`).
+  Everything is on by default.
+- **Templates** (`/notification-templates`): per type, channel and language, with `{{placeholders}}`
+  such as `{{caseNumber}}`, `{{actor}}`, `{{assignee}}`, `{{reason}}`, `{{caseUrl}}`. Email bodies
+  are HTML and every value is escaped. Defaults in English are seeded; admins can change them.
+- **In-app:** saved in `notifications`. Users only ever see their own.
+- **Email (optional):** set `EMAIL_NOTIFICATIONS=true` and `SPRING_MAIL_HOST`. A username without `@`
+  is mailed at `username@MAIL_USER_DOMAIN`. docker-compose includes **Mailpit** to see the emails.
+- **Delivery history** (`notification_delivery_history`, `/notification-deliveries`): one row per
+  event, recipient and channel, with status `PENDING`, `SENT`, `FAILED` or `GAVE_UP`, attempts and the
+  last error. The unique key `(event, recipient, channel)` means an event handled twice is delivered
+  once. Emails are sent right after the commit; a failure is retried with exponential backoff
+  (1 min, 2, 4… at most 1 h, 5 attempts in all, `app.notifications.retry.*`) and an admin can retry by hand.
 
 **Escalation** is driven by the SLA module (next section): when a resolution deadline is missed,
 the case moves to `ESCALATED` and `CaseEscalatedEvent` notifies the people above.
@@ -355,6 +380,7 @@ portable in JPQL. For very large volumes, move it to a native query or a reporti
   - `cases_status_changes_total{to}`
   - `cases_escalated_total`
   - `sla_breaches_total{kind}`
+  - `notifications_delivery_total{channel,status}`
 
   (The first is named *opened*, not *created*, because Prometheus reserves the `_created` suffix.)
   docker-compose includes **Prometheus** scraping the app.
@@ -400,9 +426,14 @@ Base path `/api/v1`. Full interactive documentation is at `/swagger-ui.html`.
 | GET | `/cases/{id}/documents/{docId}/content` | Download a document |
 | DELETE | `/cases/{id}/documents/{docId}` | Delete a document |
 | GET | `/notifications` | My notifications (`unreadOnly`, paging) |
+| GET | `/notifications/{id}` | One of my notifications |
 | GET | `/notifications/unread-count` | My unread count |
-| PATCH | `/notifications/{id}/read` | Mark one as read |
-| POST | `/notifications/read-all` | Mark all as read |
+| PUT (or PATCH) | `/notifications/{id}/read` | Mark one as read |
+| PUT (or POST) | `/notifications/read-all` | Mark all as read |
+| GET, PUT | `/notifications/preferences` | Which types I receive per channel |
+| GET, PUT | `/notification-templates`, `/notification-templates/{type}/{channel}/{language}` | Templates |
+| GET, PUT | `/notification-triggers`, `/notification-triggers/{type}` | On/off and recipients per type |
+| GET, POST | `/notification-deliveries`, `/notification-deliveries/{id}/retry` | Delivery history / retry an email |
 | GET | `/reports/summary` | Dashboard summary |
 | GET | `/reports/workload` | Workload per assignee |
 | GET, POST, PUT | `/case-categories`, `/case-categories/{code}` | Categories |
@@ -440,6 +471,10 @@ Base path `/api/v1`. Full interactive documentation is at `/swagger-ui.html`.
 | `STORAGE_DIR` | `./data/documents` | Where uploaded files are kept |
 | `MAX_UPLOAD_SIZE` | `20MB` | Upload limit |
 | `EMAIL_NOTIFICATIONS`, `SPRING_MAIL_HOST`, `MAIL_FROM`, `MAIL_USER_DOMAIN` | off | Email notifications |
+| `APP_BASE_URL` | `http://localhost:8080` | Base of the case links in emails |
+| `app.notifications.executor.*` | 2–8 threads, queue 500 | The notification thread pool |
+| `app.notifications.retry.*` | 5 attempts, 1 min doubling to 1 h | Email retries |
+| `spring.modulith.events.*` | delete on completion, no externalization | Event publication registry (outbox) |
 | `app.sla.monitor.enabled`, `app.sla.monitor.cron` | on, every 5 min | SLA monitor schedule |
 | `ESCALATION_NOTIFY_USERS` | none | Comma-separated users told about every case escalation |
 | `LOGGING_STRUCTURED_FORMAT_CONSOLE` | plain text | `ecs` for JSON logs |
