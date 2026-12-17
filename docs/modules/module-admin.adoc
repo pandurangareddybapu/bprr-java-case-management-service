@@ -1,0 +1,8 @@
+[%autowidth.stretch, cols="h,a"]
+|===
+|Base package
+|`com.bprr.casemanagement.admin`
+|Bean references
+|* `c.b.c.c.api.CaseReportingApi` (in Case Management)
+* `c.b.c.s.api.SlaReportingApi` (in SLA Management)
+|===

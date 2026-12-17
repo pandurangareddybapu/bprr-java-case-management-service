@@ -1,25 +1,22 @@
 # Case Management Service: Approach
 
-> **Refactoring in progress.** The service is being restructured into a modular monolith
-> (Maven modules per business capability). The architecture sections below describe the
-> current behaviour. The target structure and migration status are in
-> [MODULAR_MONOLITH_PROPOSAL.md](MODULAR_MONOLITH_PROPOSAL.md).
-
 This document explains how the case management application is designed and built:
-the technology choices, the architecture, every feature area, and how it is tested and run.
-All eight roadmap phases are implemented (see [section 14](#14-roadmap)).
+the technology choices, the modular architecture, every feature area, and how it is configured,
+tested and run. How the service got here, step by step, is in
+[MODULAR_MONOLITH_PROPOSAL.md](MODULAR_MONOLITH_PROPOSAL.md).
 
 ## 1. Goal
 
 A backend service that lets an organisation **open, assign, work, resolve and close cases**
 (complaints, claims, investigations, service requests). Each case has:
 
-- a deadline (SLA)
-- tasks, people involved, documents and notes
+- response and resolution deadlines (SLAs) counted in business hours, with escalation
+- child cases, tasks, people involved, versioned documents and comments
 - a full audit trail
 
-Users log in and see only what their role allows. Overdue cases are escalated automatically.
-People are notified when something needs their attention, and supervisors get dashboard reports.
+Cases are routed to teams and people by rules. Users log in and see only the cases their role and
+teams allow. People are notified when something needs their attention, and supervisors get
+dashboards, workload figures and trends.
 
 ## 2. Technology choices
 
@@ -27,14 +24,16 @@ People are notified when something needs their attention, and supervisors get da
 |---|---|---|
 | Language | **Java 25** (LTS) | Latest long-term-support release: records, sealed interfaces, pattern-matching `switch`, virtual threads |
 | Framework | **Spring Boot 4.2** | Current Spring Boot generation (Spring Framework 7, Spring Security 7, Jakarta EE 11) |
-| Build | Maven, with the `./mvnw` wrapper | Nothing to install except a JDK |
+| Build | Maven multi-module, with the `./mvnw` wrapper | One Maven module per business module; nothing to install except a JDK |
+| Architecture | **Modular monolith** with **Spring Modulith 2.2** | One deployable, clear module boundaries checked by a test, in-process events with an outbox |
 | Database | **PostgreSQL** (production); **H2** in PostgreSQL mode (local runs and fast tests) | Postgres is a reliable default; H2 means the app runs with no setup |
 | Schema | **Flyway** migrations, Hibernate `ddl-auto: validate` | Schema is versioned in Git; Hibernate never changes it silently |
 | Persistence | Spring Data JPA (Hibernate 7), JPA Specifications | Plain CRUD from repositories; dynamic search without hand-written SQL |
 | Security | **Spring Security**, OAuth2 resource server (JWT) with **Keycloak**; HTTP Basic for local runs | Standard token login with central user management; no passwords stored in the app |
-| Documents | `DocumentStorage` interface; file-system implementation | Bytes kept out of the database; an S3/MinIO implementation can replace it |
-| Notifications | In-app notifications table, plus optional email (Spring Mail) | Works with no mail server; email is switched on by configuration |
-| Scheduling | `@Scheduled` job | Finds overdue cases every 15 minutes |
+| Documents | `DocumentStorageService`: local disk, **S3** or **MinIO** (AWS SDK v2) | Bytes kept out of the database; shared storage for several instances |
+| Notifications | In-app notifications, optional HTML email (Spring Mail), templates and preferences | Works with no mail server; email is switched on by configuration |
+| Events | Spring application events + Modulith **event publication registry** (JDBC) | Transactional outbox in our own database: no broker, failed listeners are retried |
+| Scheduling | `@Scheduled` jobs with **ShedLock** | SLA monitor, email retries and event resubmission run on one instance at a time |
 | API docs | springdoc-openapi 3 (Swagger UI) | API is browsable and testable at `/swagger-ui.html` |
 | Errors | RFC 9457 `ProblemDetail` | One JSON error format for every client |
 | Monitoring | Actuator, Micrometer, **Prometheus** | Health probes, JVM/HTTP metrics and business metrics |
@@ -43,64 +42,79 @@ People are notified when something needs their attention, and supervisors get da
 | Testing | JUnit 5, MockMvc, Spring Security Test, **Testcontainers** | Fast H2 tests everywhere; real PostgreSQL in CI |
 | Delivery | Docker multi-stage image, docker-compose stack, **GitHub Actions** CI | Same image locally and in production; every push is built and tested |
 
-**Deliberate simplifications.** DTOs are Java **records**, and a small hand-written `CaseMapper`
-maps entities to them, so there is no Lombok or MapStruct. Both can be added if the model grows a lot.
+**Deliberate simplifications.** Request and response bodies are Java **records**, mapped by small
+hand-written mappers, so there is no Lombok or MapStruct (decision D7).
 
 ## 3. Architecture
 
-A layered architecture. Each layer depends only on the layer below it.
-Cross-cutting reactions (notifications, metrics) are decoupled through **domain events**.
+A **modular monolith**: one Spring Boot application, built from one Maven module per business
+module. Each module owns its tables and exposes only an `api` package (interfaces, records and
+events); everything else is internal. `ModularityTest` (Spring Modulith) fails the build if a module
+uses another module's internals or if modules depend on each other in a cycle.
+
+```mermaid
+flowchart LR
+    cases[Case Management] -->|SlaApi| sla[SLA Management]
+    sla -. SlaBreachedEvent .-> cases
+    documents[Document Management] -->|CaseAccessApi, CaseActivityApi| cases
+    notifications[Notification] -. case, SLA and document events .-> cases
+    notifications -. events .-> sla
+    notifications -. events .-> documents
+    notifications -->|CaseAccessApi| cases
+    admin[Administration and Reporting] -->|CaseReportingApi| cases
+    admin -->|SlaReportingApi| sla
+```
+
+Solid arrows are synchronous calls of the other module's API; dotted arrows are events. Every module
+also uses the small **shared kernel** (`CaseId`, `CurrentUser`, audit base class, shared exceptions,
+paging). The generated diagrams and module descriptions are in [docs/modules](modules/).
+
+| Module | Maven module / package | Owns | Public API |
+|---|---|---|---|
+| Case Management | `modules/case-management` / `cases` | cases, child cases, categories, workflow rules, comments, tasks, parties, history, teams, routing | `CaseAccessApi`, `CaseActivityApi`, `CaseReportingApi`, `CaseEvent`s |
+| SLA Management | `modules/sla-management` / `sla` | policies, business calendars, SLA clocks, breach and escalation history, monitor runs | `SlaApi`, `SlaReportingApi`, `SlaApproachingEvent`, `SlaBreachedEvent` |
+| Document Management | `modules/document-management` / `documents` | documents, versions, access history | `DocumentApi`, `DocumentUploadedEvent`, `DocumentDeletedEvent` |
+| Notification | `modules/notification` / `notifications` | notifications, templates, triggers, preferences, delivery history | none (only listens) |
+| Administration and Reporting | `modules/case-admin` / `admin` | nothing | none (REST only) |
+| Shared kernel | `modules/shared-kernel` / `shared` | nothing | shared types |
+| Application | `application` / `platform` | event outbox and scheduler-lock tables | security, error handling, correlation id, metrics, configuration |
+
+Inside a module the packages are layered: `api` (public), `application` (services, transactions),
+`domain` (entities and rules), `infrastructure` (repositories, storage, mail) and `web` (REST).
 
 ```
-HTTP ─► CorrelationIdFilter ─► Spring Security ─► Controller ─► Service ─► Repository ─► Database
-                                                       │  DTOs      │  rules, SLA, audit, events
-                                                       ▼            ▼
-                                       GlobalExceptionHandler   CaseDomainEvent ──(after commit)──► CaseNotificationListener ─► NotificationService ─► email (@Async)
-                                                                                 └─────────────────► CaseMetrics ─► Prometheus
-SlaMonitorJob (@Scheduled + ShedLock) ─► SlaMonitorService ─► SlaApproaching/SlaBreached events ─► case module escalates, notifications, metrics
-```
-
-```
-src/main/java/com/bprr/casemanagement
-├── config/         JPA auditing + Clock, async/scheduling, OpenAPI
-├── controller/     Cases, tasks, parties (REST, /api/v1)
-├── document/       Document upload/download, DocumentStorage + file-system implementation
-├── domain/         JPA entities and enums
-├── dto/            Request/response records
-├── event/          CaseDomainEvent (sealed interface of event records)
-├── exception/      Custom exceptions + GlobalExceptionHandler (ProblemDetail)
-├── mapper/         Entity → DTO
-├── notification/   In-app notifications, email sender, event listener, REST
-├── observability/  Correlation-id filter, business metrics
-├── report/         Dashboard queries and REST
-├── repository/     Spring Data repositories, search Specifications
-├── security/       Security rules, roles, JWT role mapping, current user
-├── service/        Case, task and party business logic
-└── workflow/       Case status state machine
-src/main/resources
-├── application.yml                 config (PostgreSQL + JWT by default; `local` profile = H2 + Basic)
-└── db/migration/                   V1 cases/notes/history, V2 tasks/parties/documents/notifications
+modules/<module>/src/main/
+├── java/com/bprr/casemanagement/<package>/{api,application,domain,infrastructure,web}
+└── resources/db/migration/<package>/     the module's own Flyway scripts (timestamp versions)
+application/src/main/
+├── java/com/bprr/casemanagement/platform/{config,security,web,observability}
+└── resources/
+    ├── application.yml                   shared settings
+    ├── application-{local,dev,sit,uat,prod}.yml
+    └── db/migration/                     V1, V2 (before the modules existed)
 ops/
-├── keycloak/case-management-realm.json   realm, roles and demo users imported by docker-compose
+├── keycloak/case-management-realm.json   realm, roles, groups and demo users for docker-compose
 └── prometheus/prometheus.yml             scrape config
-.github/workflows/ci.yml                  build + test (incl. PostgreSQL via Testcontainers) + Docker build
+docs/modules/                             generated module diagrams (PlantUML / C4) and descriptions
+.github/workflows/ci.yml                  build + all tests (PostgreSQL and MinIO via Testcontainers) + Docker build
 ```
 
 **Design rules**
 
-1. **Controllers are thin.** They validate input (`@Valid`) and delegate to a service.
-2. **Services own business rules and transactions.** All writes go through a service.
-3. **Entities are never returned by the API.** Responses are records, so the API contract and
+1. **Modules only meet through their `api`.** Synchronous calls go one way (no cycles); the other way
+   is an event. No module reads another module's tables.
+2. **Controllers are thin.** They validate input (`@Valid`) and delegate to a service.
+3. **Services own business rules and transactions.** All writes go through a service.
+4. **Entities are never returned by the API.** Responses are records, so the API contract and
    the database can change independently.
-4. **Every change writes history**, in the same transaction as the change (`CaseLookup.record`).
-5. **Side effects happen after commit.** Services publish `CaseDomainEvent`s; notifications and
-   metrics react with `@TransactionalEventListener` only once the change is committed. A failing
-   notification can never undo a case change, and a rolled-back change sends no notification.
-6. **Time comes from an injected `Clock`**, so SLA logic is testable.
-7. **Other systems integrate only through the REST API.** There is no message broker
+5. **Every change writes history**, in the same transaction as the change.
+6. **Side effects happen after commit, reliably.** Events are stored in the outbox with the change;
+   listeners run after commit and are retried until they succeed, so they are written to be idempotent.
+7. **Time comes from an injected `Clock`**, so SLA logic is testable.
+8. **Other systems integrate only through the REST API.** There is no message broker
    (no Kafka, RabbitMQ, JMS or similar). See [Integration with other systems](#integration-with-other-systems).
-8. **The user comes from the security context.** `createdBy`/`updatedBy` and history are filled
-   automatically with the logged-in username (`"system"` for the scheduled job).
+9. **The user comes from the security context.** `createdBy`/`updatedBy` and history are filled
+   automatically with the logged-in username (`"system"` for scheduled jobs).
 
 ### Integration with other systems
 
@@ -110,9 +124,9 @@ The service talks to other systems **only through REST APIs**:
   like any other client. A service account in Keycloak with the right role is enough.
 - **Outbound:** if this service ever needs data from, or needs to tell something to, another system,
   it calls that system's REST API (for example with Spring's `RestClient`).
-- **No messaging:** case events are **not** published to Kafka, RabbitMQ, JMS or any other broker.
-  `CaseDomainEvent`s are in-process Spring application events. They stay inside this service and
-  are used only for its own notifications and metrics.
+- **No messaging:** events are **not** published to Kafka, RabbitMQ, JMS or any other broker.
+  They are in-process Spring application events, stored in the service's own database
+  (`event_publication`) until handled. Spring Modulith's externalization is switched off.
 - A system that needs to know about changes polls the REST API, for example
   `GET /api/v1/cases?sort=updatedAt,desc` or `GET /api/v1/cases/{id}/history`.
 
@@ -214,7 +228,7 @@ within the team the available member with the required skill and the fewest open
 (ties go alphabetically). Giving a `teamId` instead routes within that team. If nothing matches,
 the case stays unassigned. Every assignment is stored in `case_assignments`; reassigning needs a reason.
 
-## 6. Security (phase 4)
+## 6. Security
 
 **Login.** The service is an OAuth2 **resource server**: clients send an access token
 (`Authorization: Bearer …`) issued by an identity provider. **Keycloak** is used locally
@@ -274,7 +288,7 @@ reachable only from the internal network (for example with an ingress rule).
 
 **Audit.** `createdBy`, `updatedBy` and every history entry record the logged-in username.
 
-## 7. Tasks, parties and documents (phase 5)
+## 7. Tasks, parties and documents
 
 - **Tasks** belong to a case, can be assigned to anyone, and have an optional due date.
   `PATCH /tasks/{id}` changes status and/or assignee. `DONE` and `CANCELLED` are final.
@@ -426,7 +440,7 @@ portable in JPQL; for very large volumes, move them to native queries or a repor
 The original `GET /reports/summary` and `GET /reports/workload` are kept with the same response,
 now built on the same APIs.
 
-## 10. Observability and production readiness (phase 8)
+## 10. Observability and production readiness
 
 - **Health:** `/actuator/health`, plus Kubernetes probes `/actuator/health/liveness` and `/readiness`.
   The Docker image has a `HEALTHCHECK` on readiness.
@@ -447,8 +461,10 @@ now built on the same APIs.
 - **CI:** `.github/workflows/ci.yml` runs on every push to `main` and every pull request.
   - It builds with JDK 25 and runs all tests, including the PostgreSQL Testcontainers test.
   - It checks that the Docker image builds.
-- **Container:** multi-stage build on Eclipse Temurin 25. It runs as a non-root user, keeps
-  documents in a volume, and uses `MaxRAMPercentage=75`.
+- **Container:** multi-stage build on Eclipse Temurin 25. It runs as a non-root user and uses
+  `MaxRAMPercentage=75`; with local document storage, documents live in a volume.
+- **Several instances:** scheduled jobs use ShedLock, events use the database outbox, and documents
+  go to S3 or MinIO, so the service can run behind a load balancer.
 
 ## 11. REST API
 
@@ -528,9 +544,28 @@ Base path `/api/v1`. Full interactive documentation is at `/swagger-ui.html`.
 
 ## 12. Configuration
 
+**Profiles.** `application.yml` holds the shared settings; each environment adds a file:
+
+| Profile | For | What it changes |
+|---|---|---|
+| `local` | a developer machine | in-memory H2, HTTP Basic demo users (with groups), SLA check every minute, H2 console |
+| `dev` | the shared development environment and docker-compose | debug logging for the service, SLA check every minute |
+| `sit` | system integration testing | JSON logs, health details for authorised users, MinIO storage by default |
+| `uat` | user acceptance testing | like sit, S3 storage by default |
+| `prod` | production | JSON logs, no API docs, no error details, bigger connection pool, forwarded headers, S3 storage by default |
+
+- **Secrets only come from environment variables** (database password, storage keys, mail password);
+  no configuration file holds one, and the database credentials have no defaults. Every variable is
+  listed, without values, in [`.env.example`](../.env.example).
+- **Safety check:** the app refuses to start in sit, uat or prod with the `local` profile, the Basic
+  demo users or an in-memory database, and warns when documents are kept on local disk there.
+
+**Settings**
+
 | Setting | Default | Purpose |
 |---|---|---|
-| `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | local PostgreSQL | Database |
+| `SPRING_PROFILES_ACTIVE` | none | `local`, `dev`, `sit`, `uat` or `prod` |
+| `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `DB_POOL_SIZE` | local PostgreSQL URL; no user or password | Database |
 | `OAUTH2_ISSUER_URI` | `http://localhost:8180/realms/case-management` | Token issuer (Keycloak realm) |
 | `app.security.mode` | `jwt` | `jwt` or `basic` (local only) |
 | `STORAGE_PROVIDER` | `local` | `local`, `s3` or `minio` |
@@ -544,6 +579,7 @@ Base path `/api/v1`. Full interactive documentation is at `/swagger-ui.html`.
 | `app.notifications.retry.*` | 5 attempts, 1 min doubling to 1 h | Email retries |
 | `spring.modulith.events.*` | delete on completion, no externalization | Event publication registry (outbox) |
 | `app.sla.monitor.enabled`, `app.sla.monitor.cron` | on, every 5 min | SLA monitor schedule |
+| `app.events.resubmit.*` | on, every 5 min | Resubmission of failed event publications |
 | `ESCALATION_NOTIFY_USERS` | none | Comma-separated users told about every case escalation |
 | `LOGGING_STRUCTURED_FORMAT_CONSOLE` | plain text | `ecs` for JSON logs |
 
@@ -551,31 +587,29 @@ Base path `/api/v1`. Full interactive documentation is at `/swagger-ui.html`.
 
 | Level | Tests | What they cover |
 |---|---|---|
-| Unit | `CaseWorkflowTest`, `JwtRoleConverterTest`, `CaseMetricsTest`, `FileNameTest` | Workflow transitions, token role mapping, metrics, file-name cleaning |
-| Integration (H2) | `CaseControllerIntegrationTest`, `CaseTaskIntegrationTest`, `CaseDocumentIntegrationTest`, `SecurityIntegrationTest`, `NotificationAndEscalationIntegrationTest`, `ReportIntegrationTest` | Full stack from HTTP to database: migrations, security rules, validation, errors, workflow rules, uploads, notifications, escalation, reports, correlation id |
-| Integration (PostgreSQL) | `PostgresIntegrationTest` (Testcontainers) | Migrations and a round trip on real PostgreSQL. Skipped automatically when Docker is unavailable; always runs in CI |
+| Module boundaries | `ModularityTest` | No cycles, no use of another module's internals; writes the module documentation |
+| Unit | `CaseStatusTransitionsTest`, `CaseDomainServiceTest`, `WorkingCalendarTest`, `SlaTrackingTest`, `SlaPolicyTest`, `TemplateRendererTest`, `NotificationDeliveryTest`, `FileTypePolicyTest`, `FileNamesTest`, `StorageServicesTest`, `TrendIntervalTest`, `JwtRoleConverterTest`, `GroupsClaimTest`, `CaseMetricsTest`, `EnvironmentSafetyCheckTest`, `GlobalExceptionHandlerTest` | State machine, cycle and depth rules, routing choice, business-hour arithmetic (weekends, holidays, daylight saving), pause/resume, policy matching, template escaping, retry backoff, content sniffing, storage clients, trend buckets, token roles and groups, start-up safety |
+| Integration (H2, shared context) | `CaseControllerIntegrationTest`, `CaseManagementModuleIntegrationTest`, `CaseTaskIntegrationTest`, `SlaIntegrationTest`, `NotificationAndEscalationIntegrationTest`, `NotificationModuleIntegrationTest`, `CaseDocumentIntegrationTest`, `DocumentModuleIntegrationTest`, `AdminReportingIntegrationTest`, `ReportIntegrationTest`, `SecurityIntegrationTest`, `CaseAccessIntegrationTest` | Full stack from HTTP to database: workflow, hierarchy, routing, SLA clocks and escalation (exactly once), outbox recovery after a failed listener, de-duplication, uploads and validation, reports, roles and case visibility, two simultaneous assignments (one 409) |
+| Integration (own context) | `EmailDeliveryIntegrationTest`, `DocumentSizeLimitIntegrationTest`, `StorageOutageIntegrationTest` | Email sending, retries and give-up with a fake mail server; upload size limit; 503 on storage outage |
+| Integration (Docker) | `PostgresIntegrationTest`, `MinioStorageIntegrationTest` (Testcontainers) | Migrations on real PostgreSQL; documents in real MinIO. Skipped without Docker; always run in CI |
 
-The integration tests share one Spring context, so they stay fast. Run them with `./mvnw verify`.
+Run everything with `./mvnw verify`.
 
 ## 14. Roadmap
 
 | Phase | Scope | Status |
 |---|---|---|
-| 1 | Project skeleton, Java 25, Spring Boot 4.2, Flyway, Docker | ✅ Done |
-| 2 | Case CRUD, case numbers, SLA, search with paging | ✅ Done |
-| 3 | Status workflow, assignment, notes, audit history, error handling | ✅ Done |
-| 4 | Security: OAuth2/JWT with Keycloak, four roles, audit by logged-in user, Basic login for local runs | ✅ Done |
-| 5 | Tasks (block resolution while open), parties, document upload/download with checksums | ✅ Done |
-| 6 | Domain events, in-app + email notifications, scheduled SLA escalation | ✅ Done |
-| 7 | Reports: summary dashboard (SLA performance, resolution time) and workload per assignee | ✅ Done |
-| 8 | Testcontainers, GitHub Actions CI, Prometheus metrics, correlation ids, JSON logs, health probes | ✅ Done |
+| 1–3 | Skeleton (Java 25, Spring Boot 4.2, Flyway, Docker), cases, SLA, workflow, assignment, notes, history | ✅ Done |
+| 4–8 | Security (OAuth2/JWT, roles), tasks, parties, documents, notifications, escalation, reports, CI, metrics | ✅ Done |
+| Refactoring 0–7 | Modular monolith: case, SLA, notification, document and administration modules; outbox; case-level access; profiles; MinIO | ✅ Done (see the [proposal](MODULAR_MONOLITH_PROPOSAL.md#progress)) |
 
 **Possible next steps**
 
-- S3/MinIO `DocumentStorage` for multi-instance deployments, and virus scanning of uploads
-- Case-level access rules, e.g. case workers only see their team's cases
+- Purge job for soft-deleted documents after a retention period, and virus scanning of uploads
+- Supervisor dashboards scoped to the supervisor's teams
 - Full-text search (PostgreSQL `tsvector` or Elasticsearch)
 - Distributed tracing (Micrometer Tracing + OpenTelemetry)
+- Templates in more languages, chosen per user
 
 ## 15. Running it
 

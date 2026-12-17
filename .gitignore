@@ -33,3 +33,6 @@ target/
 
 # Local document storage
 data/
+
+# Local environment files (keep .env.example)
+.env

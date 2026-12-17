@@ -1,0 +1,36 @@
+# Production: SPRING_PROFILES_ACTIVE=prod
+# Several instances can run side by side: scheduled jobs use ShedLock, events use the database outbox,
+# and documents must go to shared storage (S3 or MinIO).
+spring:
+  datasource:
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:20}
+  h2:
+    console:
+      enabled: false
+
+server:
+  forward-headers-strategy: framework   # behind a load balancer / ingress that sets X-Forwarded-*
+  error:
+    include-message: never
+    include-stacktrace: never
+
+logging:
+  structured:
+    format:
+      console: ecs
+
+management:
+  endpoint:
+    health:
+      show-details: never
+
+springdoc:                        # no public API docs in production
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+app:
+  storage:
+    provider: ${STORAGE_PROVIDER:s3}

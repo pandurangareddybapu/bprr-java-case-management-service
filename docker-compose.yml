@@ -1,11 +1,16 @@
-# Full local stack: app + PostgreSQL + Keycloak (login) + Mailpit (email) + Prometheus (metrics)
+# Full local stack, run with the "dev" profile:
+#   app + PostgreSQL + Keycloak (login) + MinIO (documents) + Mailpit (email) + Prometheus (metrics)
 #
 #   docker compose up --build
 #
 #   API / Swagger   http://localhost:8080/swagger-ui.html
 #   Keycloak        http://localhost:8180  (admin / admin)
+#   MinIO console   http://localhost:9001  (minioadmin / minioadmin)
 #   Mailpit         http://localhost:8025  (emails sent by the app)
 #   Prometheus      http://localhost:9090
+#
+# All passwords here are local demo values. Real environments pass secrets as environment variables
+# (see .env.example) and never use these.
 services:
   postgres:
     image: postgres:18
@@ -36,6 +41,22 @@ services:
     volumes:
       - ./ops/keycloak:/opt/keycloak/data/import:ro
 
+  minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      retries: 10
+
   mailpit:
     image: axllent/mailpit:latest
     ports:
@@ -48,7 +69,10 @@ services:
         condition: service_healthy
       keycloak:
         condition: service_started
+      minio:
+        condition: service_healthy
     environment:
+      SPRING_PROFILES_ACTIVE: dev
       DB_URL: jdbc:postgresql://postgres:5432/casemanagement
       DB_USERNAME: casemanagement
       DB_PASSWORD: casemanagement
@@ -60,11 +84,17 @@ services:
       EMAIL_NOTIFICATIONS: "true"
       MAIL_USER_DOMAIN: example.com
       ESCALATION_NOTIFY_USERS: sam
+      # Documents in MinIO (S3 protocol); the bucket is created at start-up
+      STORAGE_PROVIDER: minio
+      STORAGE_ENDPOINT: http://minio:9000
+      STORAGE_ACCESS_KEY: minioadmin
+      STORAGE_SECRET_KEY: minioadmin
+      STORAGE_BUCKET: case-documents
+      STORAGE_PATH_STYLE: "true"
+      STORAGE_CREATE_BUCKET: "true"
       LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
     ports:
       - "8080:8080"
-    volumes:
-      - documents:/app/data
 
   prometheus:
     image: prom/prometheus:latest
@@ -77,4 +107,4 @@ services:
 
 volumes:
   pgdata:
-  documents:
+  miniodata:

@@ -1,0 +1,15 @@
+[%autowidth.stretch, cols="h,a"]
+|===
+|Base package
+|`com.bprr.casemanagement.cases`
+|Spring components
+|_Services_
+
+* `c.b.c.c.api.CaseAccessApi`, `c.b.c.c.api.CaseActivityApi` (via `c.b.c.c.application.CaseAccessService`)
+* `c.b.c.c.api.CaseReportingApi` (via `c.b.c.c.application.CaseReportingService`)
+|Bean references
+|* `c.b.c.s.CurrentUser` (in Shared Kernel)
+* `c.b.c.s.api.SlaApi` (in SLA Management)
+|Events listened to
+|* `c.b.c.s.api.events.SlaBreachedEvent` 
+|===

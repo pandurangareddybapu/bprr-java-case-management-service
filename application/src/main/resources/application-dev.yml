@@ -1,0 +1,10 @@
+# Shared development environment (also used by docker-compose): SPRING_PROFILES_ACTIVE=dev
+# Needs DB_URL, DB_USERNAME, DB_PASSWORD and OAUTH2_ISSUER_URI; see .env.example.
+logging:
+  level:
+    com.bprr.casemanagement: DEBUG
+
+app:
+  sla:
+    monitor:
+      cron: "0 * * * * *"           # every minute, so SLA changes show quickly while developing

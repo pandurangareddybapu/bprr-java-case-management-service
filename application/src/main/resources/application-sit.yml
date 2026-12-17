@@ -1,0 +1,15 @@
+# System integration testing: SPRING_PROFILES_ACTIVE=sit
+# Real integrations (Keycloak, mail, S3 or MinIO), JSON logs, API docs on for testers.
+logging:
+  structured:
+    format:
+      console: ecs                 # JSON log lines for the log collector
+
+management:
+  endpoint:
+    health:
+      show-details: when-authorized
+
+app:
+  storage:
+    provider: ${STORAGE_PROVIDER:minio}

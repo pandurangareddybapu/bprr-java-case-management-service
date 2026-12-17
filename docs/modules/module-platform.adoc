@@ -1,0 +1,8 @@
+[%autowidth.stretch, cols="h,a"]
+|===
+|Base package
+|`com.bprr.casemanagement.platform`
+|Events listened to
+|* `c.b.c.c.api.events.CaseEvent` 
+* `c.b.c.s.api.events.SlaBreachedEvent` 
+|===

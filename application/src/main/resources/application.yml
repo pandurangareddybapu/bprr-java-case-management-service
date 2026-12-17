@@ -1,10 +1,20 @@
+# Settings shared by every environment. Each environment adds its own file:
+#   application-local.yml  developer machine: in-memory database, HTTP Basic demo users, no Docker
+#   application-dev.yml    shared development environment (and docker-compose)
+#   application-sit.yml    system integration testing
+#   application-uat.yml    user acceptance testing
+#   application-prod.yml   production
+# Secrets (database password, storage keys, mail password…) only come from environment variables;
+# no file holds a real secret. The variables are listed in .env.example.
 spring:
   application:
     name: case-management-service
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/casemanagement}
-    username: ${DB_USERNAME:casemanagement}
-    password: ${DB_PASSWORD:casemanagement}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
   jpa:
     open-in-view: false
     hibernate:
@@ -112,32 +122,3 @@ springdoc:
   swagger-ui:
     path: /swagger-ui.html
 
----
-# Run with --spring.profiles.active=local: in-memory database, HTTP Basic login, no Keycloak needed
-spring:
-  config:
-    activate:
-      on-profile: local
-  datasource:
-    url: jdbc:h2:mem:casemanagement;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH
-    username: sa
-    password:
-  h2:
-    console:
-      enabled: true
-
-app:
-  security:
-    mode: basic
-    users:
-      # groups name the teams a user belongs to (like the Keycloak groups claim); create teams with these names
-      - { username: alice, password: alice, roles: [CASE_WORKER], groups: [Claims] }
-      - { username: bob, password: bob, roles: [CASE_WORKER], groups: [Complaints] }
-      - { username: sam, password: sam, roles: [SUPERVISOR], groups: [Claims, Complaints] }
-      - { username: admin, password: admin, roles: [ADMIN] }
-      - { username: victor, password: victor, roles: [VIEWER], groups: [Claims] }
-  sla:
-    monitor:
-      cron: "0 * * * * *"           # every minute, to see escalation quickly
-  escalation:
-    notify-users: sam

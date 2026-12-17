@@ -28,9 +28,17 @@ class ModularityTest {
                 .contains("shared", "platform", "cases", "sla", "notifications", "documents", "admin");
     }
 
+    /**
+     * Writes the module diagrams (C4 / PlantUML) and module canvases to
+     * {@code application/target/spring-modulith-docs}. With {@code UPDATE_MODULE_DOCS=true} it also
+     * refreshes the committed copy in {@code docs/modules}.
+     */
     @Test
-    void writeModuleDocumentation() {
-        // Writes PlantUML/C4 diagrams and module canvases to target/spring-modulith-docs
+    void writesModuleDocumentation() {
         new Documenter(MODULES).writeDocumentation();
+        if ("true".equalsIgnoreCase(System.getenv("UPDATE_MODULE_DOCS"))) {
+            new Documenter(MODULES, Documenter.Options.defaults().withOutputFolder("../docs/modules"))
+                    .writeDocumentation();
+        }
     }
 }
