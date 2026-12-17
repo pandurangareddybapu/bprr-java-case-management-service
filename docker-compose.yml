@@ -1,0 +1,30 @@
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: casemanagement
+      POSTGRES_USER: casemanagement
+      POSTGRES_PASSWORD: casemanagement
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U casemanagement"]
+      interval: 5s
+      retries: 10
+
+  app:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/casemanagement
+      DB_USERNAME: casemanagement
+      DB_PASSWORD: casemanagement
+    ports:
+      - "8080:8080"
+
+volumes:
+  pgdata:
