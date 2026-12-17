@@ -2,9 +2,9 @@ package com.bprr.casemanagement.service;
 
 import com.bprr.casemanagement.domain.CaseEventType;
 import com.bprr.casemanagement.domain.CaseFile;
-import com.bprr.casemanagement.domain.CaseHistory;
 import com.bprr.casemanagement.domain.CaseNote;
 import com.bprr.casemanagement.domain.CaseStatus;
+import com.bprr.casemanagement.domain.TaskStatus;
 import com.bprr.casemanagement.dto.AddNoteRequest;
 import com.bprr.casemanagement.dto.AssignCaseRequest;
 import com.bprr.casemanagement.dto.CaseResponse;
@@ -15,6 +15,7 @@ import com.bprr.casemanagement.dto.HistoryResponse;
 import com.bprr.casemanagement.dto.NoteResponse;
 import com.bprr.casemanagement.dto.PageResponse;
 import com.bprr.casemanagement.dto.UpdateCaseRequest;
+import com.bprr.casemanagement.event.CaseDomainEvent;
 import com.bprr.casemanagement.exception.BusinessRuleException;
 import com.bprr.casemanagement.exception.ResourceNotFoundException;
 import com.bprr.casemanagement.mapper.CaseMapper;
@@ -22,7 +23,10 @@ import com.bprr.casemanagement.repository.CaseHistoryRepository;
 import com.bprr.casemanagement.repository.CaseNoteRepository;
 import com.bprr.casemanagement.repository.CaseRepository;
 import com.bprr.casemanagement.repository.CaseSpecifications;
+import com.bprr.casemanagement.repository.CaseTaskRepository;
+import com.bprr.casemanagement.security.CurrentUser;
 import com.bprr.casemanagement.workflow.CaseWorkflow;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,15 +46,22 @@ public class CaseService {
     private final CaseRepository cases;
     private final CaseNoteRepository notes;
     private final CaseHistoryRepository history;
+    private final CaseTaskRepository tasks;
+    private final CaseLookup lookup;
     private final CaseMapper mapper;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
     public CaseService(CaseRepository cases, CaseNoteRepository notes, CaseHistoryRepository history,
-                       CaseMapper mapper, Clock clock) {
+                       CaseTaskRepository tasks, CaseLookup lookup, CaseMapper mapper,
+                       ApplicationEventPublisher events, Clock clock) {
         this.cases = cases;
         this.notes = notes;
         this.history = history;
+        this.tasks = tasks;
+        this.lookup = lookup;
         this.mapper = mapper;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -60,6 +71,8 @@ public class CaseService {
                 request.priority(), now.plus(request.priority().sla()));
         caseFile = cases.save(caseFile);
         record(caseFile, CaseEventType.CREATED, null, CaseStatus.NEW.name(), null);
+        events.publishEvent(new CaseDomainEvent.CaseCreated(caseFile.getId(), caseFile.getCaseNumber(),
+                caseFile.getPriority(), CurrentUser.username()));
 
         if (request.assignee() != null && !request.assignee().isBlank()) {
             assign(caseFile, request.assignee(), null);
@@ -101,6 +114,9 @@ public class CaseService {
             changes.add("priority: %s -> %s".formatted(caseFile.getPriority(), request.priority()));
             // A new priority means a new SLA, measured from when the case was opened.
             caseFile.setDueAt(caseFile.getCreatedAt().plus(request.priority().sla()));
+            if (caseFile.getDueAt().isAfter(Instant.now(clock))) {
+                caseFile.setEscalatedAt(null); // no longer overdue, so it may be escalated again later
+            }
         }
         if (changes.isEmpty()) {
             return mapper.toResponse(caseFile);
@@ -118,6 +134,13 @@ public class CaseService {
         CaseStatus from = caseFile.getStatus();
         CaseStatus to = request.status();
         CaseWorkflow.requireTransition(from, to);
+        if (to == CaseStatus.RESOLVED || to == CaseStatus.CLOSED) {
+            long openTasks = tasks.countByCaseFileIdAndStatusIn(id, List.of(TaskStatus.OPEN, TaskStatus.IN_PROGRESS));
+            if (openTasks > 0) {
+                throw new BusinessRuleException("Case %s still has %d open task(s); complete or cancel them first."
+                        .formatted(caseFile.getCaseNumber(), openTasks));
+            }
+        }
 
         Instant now = Instant.now(clock);
         switch (to) {
@@ -131,6 +154,8 @@ public class CaseService {
         }
         caseFile.setStatus(to);
         record(caseFile, CaseEventType.STATUS_CHANGED, from.name(), to.name(), request.comment());
+        events.publishEvent(new CaseDomainEvent.CaseStatusChanged(caseFile.getId(), caseFile.getCaseNumber(),
+                from, to, caseFile.getAssignee(), CurrentUser.username()));
         return mapper.toResponse(caseFile);
     }
 
@@ -174,20 +199,24 @@ public class CaseService {
         }
         caseFile.setAssignee(assignee);
         record(caseFile, CaseEventType.ASSIGNED, previous, assignee, comment);
+        events.publishEvent(new CaseDomainEvent.CaseAssigned(caseFile.getId(), caseFile.getCaseNumber(),
+                previous, assignee, CurrentUser.username()));
 
         CaseStatus status = caseFile.getStatus();
         if (status == CaseStatus.NEW || status == CaseStatus.REOPENED) {
             caseFile.setStatus(CaseStatus.ASSIGNED);
             record(caseFile, CaseEventType.STATUS_CHANGED, status.name(), CaseStatus.ASSIGNED.name(), "auto: case assigned");
+            events.publishEvent(new CaseDomainEvent.CaseStatusChanged(caseFile.getId(), caseFile.getCaseNumber(),
+                    status, CaseStatus.ASSIGNED, assignee, CurrentUser.username()));
         }
     }
 
     private CaseFile find(Long id) {
-        return cases.findById(id).orElseThrow(() -> new ResourceNotFoundException("Case", id));
+        return lookup.require(id);
     }
 
     private void record(CaseFile caseFile, CaseEventType type, String oldValue, String newValue, String comment) {
-        history.save(new CaseHistory(caseFile, type, oldValue, newValue, comment));
+        lookup.record(caseFile, type, oldValue, newValue, comment);
     }
 
     private String nextCaseNumber(Instant now) {

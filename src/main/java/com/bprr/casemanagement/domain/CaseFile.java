@@ -58,6 +58,9 @@ public class CaseFile extends AuditableEntity {
     @Column(name = "closed_at")
     private Instant closedAt;
 
+    @Column(name = "escalated_at")
+    private Instant escalatedAt;
+
     @Version
     private long version;
 
@@ -154,6 +157,14 @@ public class CaseFile extends AuditableEntity {
 
     public void setClosedAt(Instant closedAt) {
         this.closedAt = closedAt;
+    }
+
+    public Instant getEscalatedAt() {
+        return escalatedAt;
+    }
+
+    public void setEscalatedAt(Instant escalatedAt) {
+        this.escalatedAt = escalatedAt;
     }
 
     public long getVersion() {

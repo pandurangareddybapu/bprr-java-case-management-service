@@ -21,6 +21,7 @@ public record CaseResponse(
         boolean overdue,
         Instant resolvedAt,
         Instant closedAt,
+        Instant escalatedAt,
         Instant createdAt,
         String createdBy,
         Instant updatedAt,

@@ -1,5 +1,6 @@
 package com.bprr.casemanagement.config;
 
+import com.bprr.casemanagement.security.CurrentUser;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.domain.AuditorAware;
@@ -12,13 +13,10 @@ import java.util.Optional;
 @EnableJpaAuditing(auditorAwareRef = "auditorAware")
 public class JpaConfig {
 
-    /**
-     * Who is making the change. Until Spring Security is added this is always "system";
-     * afterwards it should read the user from the SecurityContext.
-     */
+    /** Records the logged-in user as createdBy/updatedBy; background jobs are recorded as "system". */
     @Bean
     AuditorAware<String> auditorAware() {
-        return () -> Optional.of("system");
+        return () -> Optional.of(CurrentUser.username());
     }
 
     /** A single clock for the whole application, so tests can fix the time. */

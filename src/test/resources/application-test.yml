@@ -3,3 +3,12 @@ spring:
     url: jdbc:h2:mem:casemanagement-test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH
     username: sa
     password:
+
+app:
+  security:
+    mode: basic
+  storage:
+    local-root: target/test-documents
+  escalation:
+    enabled: false        # tests call EscalationService directly
+    notify-users: sam

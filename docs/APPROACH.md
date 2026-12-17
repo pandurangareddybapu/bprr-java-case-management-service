@@ -1,93 +1,131 @@
 # Case Management Service: Approach
 
-This document explains how the case management application is designed and built,
-what is already implemented, and how the remaining parts will be added.
+This document explains how the case management application is designed and built:
+the technology choices, the architecture, every feature area, and how it is tested and run.
+All eight roadmap phases are implemented (see [section 14](#14-roadmap)).
 
 ## 1. Goal
 
 A backend service that lets an organisation **open, assign, work, resolve and close cases**
-(complaints, claims, investigations, service requests). Every change is recorded in an audit trail,
-and every case has a deadline (SLA).
+(complaints, claims, investigations, service requests). Each case has:
+
+- a deadline (SLA)
+- tasks, people involved, documents and notes
+- a full audit trail
+
+Users log in and see only what their role allows. Overdue cases are escalated automatically.
+People are notified when something needs their attention, and supervisors get dashboard reports.
 
 ## 2. Technology choices
 
 | Area | Choice | Why |
 |---|---|---|
-| Language | **Java 25** (LTS) | Latest long-term-support release: records, pattern-matching `switch`, virtual threads |
-| Framework | **Spring Boot 4.2** | Current Spring Boot generation, built on Spring Framework 7 and Jakarta EE 11, supports Java 25 |
-| Build | Maven (with `./mvnw` wrapper) | No local Maven install needed; widely used in Java teams |
-| Database | **PostgreSQL** (production), **H2** in PostgreSQL mode (local runs and tests) | Postgres is a reliable default; H2 means the app runs with no setup |
-| Schema | **Flyway** migrations, Hibernate `ddl-auto: validate` | The schema is versioned in Git; Hibernate never changes it silently |
-| Persistence | Spring Data JPA (Hibernate 7) + JPA Specifications | Plain CRUD from repositories; dynamic search without hand-written SQL |
+| Language | **Java 25** (LTS) | Latest long-term-support release: records, sealed interfaces, pattern-matching `switch`, virtual threads |
+| Framework | **Spring Boot 4.2** | Current Spring Boot generation (Spring Framework 7, Spring Security 7, Jakarta EE 11) |
+| Build | Maven, with the `./mvnw` wrapper | Nothing to install except a JDK |
+| Database | **PostgreSQL** (production); **H2** in PostgreSQL mode (local runs and fast tests) | Postgres is a reliable default; H2 means the app runs with no setup |
+| Schema | **Flyway** migrations, Hibernate `ddl-auto: validate` | Schema is versioned in Git; Hibernate never changes it silently |
+| Persistence | Spring Data JPA (Hibernate 7), JPA Specifications | Plain CRUD from repositories; dynamic search without hand-written SQL |
+| Security | **Spring Security**, OAuth2 resource server (JWT) with **Keycloak**; HTTP Basic for local runs | Standard token login with central user management; no passwords stored in the app |
+| Documents | `DocumentStorage` interface; file-system implementation | Bytes kept out of the database; an S3/MinIO implementation can replace it |
+| Notifications | In-app notifications table, plus optional email (Spring Mail) | Works with no mail server; email is switched on by configuration |
+| Scheduling | `@Scheduled` job | Finds overdue cases every 15 minutes |
 | API docs | springdoc-openapi 3 (Swagger UI) | API is browsable and testable at `/swagger-ui.html` |
-| Errors | RFC 9457 `ProblemDetail` | One standard JSON error format for every client |
-| Operations | Spring Boot Actuator | Health, info and metrics endpoints for monitoring |
-| Concurrency | Virtual threads (`spring.threads.virtual.enabled`) | High request concurrency without a reactive programming model |
-| Packaging | Docker multi-stage build + docker-compose | Same artifact runs locally and in any container platform |
+| Errors | RFC 9457 `ProblemDetail` | One JSON error format for every client |
+| Monitoring | Actuator, Micrometer, **Prometheus** | Health probes, JVM/HTTP metrics and business metrics |
+| Logging | Correlation id per request; optional JSON (ECS) logs | Every log line of a request can be found from one id |
+| Concurrency | Virtual threads | High concurrency for requests, `@Async` and `@Scheduled`, without reactive code |
+| Testing | JUnit 5, MockMvc, Spring Security Test, **Testcontainers** | Fast H2 tests everywhere; real PostgreSQL in CI |
+| Delivery | Docker multi-stage image, docker-compose stack, **GitHub Actions** CI | Same image locally and in production; every push is built and tested |
 
-**Deliberate simplifications.** DTOs are Java **records**, and entities are mapped to them in a small
-hand-written `CaseMapper`. This avoids Lombok and MapStruct. Both can be added later if the model grows.
+**Deliberate simplifications.** DTOs are Java **records**, and a small hand-written `CaseMapper`
+maps entities to them, so there is no Lombok or MapStruct. Both can be added if the model grows a lot.
 
 ## 3. Architecture
 
-A layered architecture. Each layer depends only on the layer below it:
+A layered architecture. Each layer depends only on the layer below it.
+Cross-cutting reactions (notifications, metrics) are decoupled through **domain events**.
 
 ```
-HTTP ─► Controller ─► Service ─► Repository ─► Database
-          │  DTOs        │  workflow rules, SLA, audit
-          ▼              ▼
-   GlobalExceptionHandler  CaseWorkflow (state machine)
+HTTP ─► CorrelationIdFilter ─► Spring Security ─► Controller ─► Service ─► Repository ─► Database
+                                                       │  DTOs      │  rules, SLA, audit, events
+                                                       ▼            ▼
+                                       GlobalExceptionHandler   CaseDomainEvent ──(after commit)──► CaseNotificationListener ─► NotificationService ─► email (@Async)
+                                                                                 └─────────────────► CaseMetrics ─► Prometheus
+EscalationJob (@Scheduled) ─► EscalationService ─► CaseEscalated event ─► (same listeners)
 ```
 
 ```
 src/main/java/com/bprr/casemanagement
-├── CaseManagementApplication.java
-├── config/       JpaConfig (auditing, Clock), OpenApiConfig
-├── controller/   CaseController: REST endpoints under /api/v1/cases
-├── domain/       JPA entities (CaseFile, CaseNote, CaseHistory) and enums
-├── dto/          Request/response records (entities never leave the service layer)
-├── exception/    Custom exceptions and GlobalExceptionHandler (ProblemDetail)
-├── mapper/       CaseMapper: entity → DTO
-├── repository/   Spring Data repositories and CaseSpecifications (search)
-├── service/      CaseService: business rules and transactions
-└── workflow/     CaseWorkflow: allowed status transitions
+├── config/         JPA auditing + Clock, async/scheduling, OpenAPI
+├── controller/     Cases, tasks, parties (REST, /api/v1)
+├── document/       Document upload/download, DocumentStorage + file-system implementation
+├── domain/         JPA entities and enums
+├── dto/            Request/response records
+├── escalation/     SLA escalation service and scheduled job
+├── event/          CaseDomainEvent (sealed interface of event records)
+├── exception/      Custom exceptions + GlobalExceptionHandler (ProblemDetail)
+├── mapper/         Entity → DTO
+├── notification/   In-app notifications, email sender, event listener, REST
+├── observability/  Correlation-id filter, business metrics
+├── report/         Dashboard queries and REST
+├── repository/     Spring Data repositories, search Specifications
+├── security/       Security rules, roles, JWT role mapping, current user
+├── service/        Case, task and party business logic
+└── workflow/       Case status state machine
 src/main/resources
-├── application.yml                     config (PostgreSQL by default, `local` profile = H2)
-└── db/migration/V1__create_case_tables.sql
+├── application.yml                 config (PostgreSQL + JWT by default; `local` profile = H2 + Basic)
+└── db/migration/                   V1 cases/notes/history, V2 tasks/parties/documents/notifications
+ops/
+├── keycloak/case-management-realm.json   realm, roles and demo users imported by docker-compose
+└── prometheus/prometheus.yml             scrape config
+.github/workflows/ci.yml                  build + test (incl. PostgreSQL via Testcontainers) + Docker build
 ```
 
 **Design rules**
 
-1. **Controllers are thin.** They validate input (`@Valid`) and delegate to the service.
-2. **The service owns business rules and transactions.** All writes go through `CaseService`.
-3. **Entities are never returned by the API.** Responses are records, so the API contract
-   can change independently of the database model.
-4. **Every state change writes history.** The service records a `CaseHistory` row for each change,
-   in the same transaction as the change itself.
-5. **Time comes from an injected `Clock`.** This keeps SLA and overdue logic testable.
+1. **Controllers are thin.** They validate input (`@Valid`) and delegate to a service.
+2. **Services own business rules and transactions.** All writes go through a service.
+3. **Entities are never returned by the API.** Responses are records, so the API contract and
+   the database can change independently.
+4. **Every change writes history**, in the same transaction as the change (`CaseLookup.record`).
+5. **Side effects happen after commit.** Services publish `CaseDomainEvent`s; notifications and
+   metrics react with `@TransactionalEventListener` only once the change is committed. A failing
+   notification can never undo a case change, and a rolled-back change sends no notification.
+6. **Time comes from an injected `Clock`**, so SLA logic is testable.
+7. **The user comes from the security context.** `createdBy`/`updatedBy` and history are filled
+   automatically with the logged-in username (`"system"` for the scheduled job).
 
 ## 4. Domain model
 
 | Entity | Table | Purpose |
 |---|---|---|
-| `CaseFile` | `cases` | The case itself: number, title, type, status, priority, assignee, due date |
-| `CaseNote` | `case_notes` | Notes on a case, either internal (staff-only) or external |
-| `CaseHistory` | `case_history` | Append-only audit trail: event type, old and new value, comment |
+| `CaseFile` | `cases` | The case: number, title, type, status, priority, assignee, due date, resolved/closed/escalated times |
+| `CaseTask` | `case_tasks` | Work items inside a case, with assignee, due date and status |
+| `CaseParty` | `case_parties` | People and organisations involved: claimant, respondent, witness, representative |
+| `CaseDocument` | `case_documents` | Metadata of an attached file (name, type, size, SHA-256, storage key) |
+| `CaseNote` | `case_notes` | Notes, either internal (staff-only) or external |
+| `CaseHistory` | `case_history` | Append-only audit trail: event type, old and new value, comment, who, when |
+| `Notification` | `notifications` | In-app message for one user, read or unread |
 
-All entities extend `AuditableEntity`, which fills `createdAt/By` and `updatedAt/By` automatically.
-`CaseFile` has a `@Version` column for **optimistic locking**: if two users save the same case at
-once, the second save gets `409 Conflict` instead of silently overwriting the first.
+All entities extend `AuditableEntity` (`createdAt/By`, `updatedAt/By`). `CaseFile` and `CaseTask`
+have a `@Version` column for **optimistic locking**: if two users save the same case at once,
+the second save gets `409 Conflict` instead of silently overwriting the first.
 
 > The entity is called `CaseFile`, not `Case`, because `CASE` is a reserved word in SQL and JPQL.
 
-**Case number.** Cases get a human-readable number such as `CASE-2026-000001`. It is built from
-a database sequence, so numbers stay unique even when several instances of the service run.
+**Case number.** Cases get a human-readable number such as `CASE-2026-000001`, built from a
+database sequence, so numbers stay unique across several running instances.
 
 **Enums**
 
 - `CaseType`: COMPLAINT, CLAIM, INVESTIGATION, SERVICE_REQUEST
 - `CasePriority` carries the SLA: CRITICAL 24 h, HIGH 3 days, MEDIUM 5 days, LOW 10 days
 - `CaseStatus`: NEW, ASSIGNED, IN_PROGRESS, PENDING_INFO, RESOLVED, CLOSED, REOPENED
+- `TaskStatus`: OPEN, IN_PROGRESS, DONE, CANCELLED
+- `PartyRole`: CLAIMANT, RESPONDENT, WITNESS, REPRESENTATIVE, OTHER
+- `CaseEventType` (history): CREATED, UPDATED, STATUS_CHANGED, ASSIGNED, NOTE_ADDED, ESCALATED,
+  TASK_ADDED, TASK_UPDATED, PARTY_ADDED, PARTY_REMOVED, DOCUMENT_ADDED, DOCUMENT_REMOVED
 
 ## 5. Case lifecycle (workflow)
 
@@ -111,73 +149,223 @@ stateDiagram-v2
     REOPENED --> RESOLVED
 ```
 
-- The allowed transitions are kept in one place, `CaseWorkflow`, as an `EnumMap`.
-  A disallowed move returns **409 Conflict**. The response lists the statuses that are allowed.
+- The allowed transitions live in one place, `CaseWorkflow`, as an `EnumMap`. A disallowed move
+  returns **409 Conflict**, and the response lists the statuses that are allowed.
 - Each case response includes `allowedNextStatuses`, so a UI can show only valid actions.
 - **Assigning** a `NEW` or `REOPENED` case moves it to `ASSIGNED` automatically.
+- A case **cannot be resolved or closed while it has open tasks**; they must be done or cancelled first.
 - Moving to `RESOLVED` or `CLOSED` sets `resolvedAt` or `closedAt`. `REOPENED` clears both.
-- Closed and resolved cases cannot be assigned; they must be reopened first.
+- Closed and resolved cases cannot be assigned or get new tasks; they must be reopened first.
 
-A plain `EnumMap` is enough for this lifecycle. Spring State Machine is worth adopting only if
-workflows become configurable per case type.
+## 6. Security (phase 4)
 
-## 6. SLA and overdue cases
+**Login.** The service is an OAuth2 **resource server**: clients send an access token
+(`Authorization: Bearer …`) issued by an identity provider. **Keycloak** is used locally
+(docker-compose imports the realm), but any OIDC provider works. The app validates the token
+signature, expiry and issuer, and stores no passwords.
 
-- `dueAt = createdAt + priority.sla()`, calculated when the case is created.
-- When the priority changes, `dueAt` is recalculated from the original creation time.
-- A case is **overdue** when it is still open and `dueAt` is in the past. This shows in each
-  response (`overdue: true`) and can be used as a search filter (`?overdue=true`).
+- Roles are read from Keycloak's `realm_access.roles` claim, or from a plain `roles` claim
+  (`app.security.roles-claim`) for other providers. The username is `preferred_username`,
+  falling back to `sub` (`JwtRoleConverter`).
+- For running without Keycloak, `app.security.mode=basic` switches to HTTP Basic with users from
+  configuration. The `local` profile does this, with demo users alice/bob (CASE_WORKER),
+  sam (SUPERVISOR), admin (ADMIN) and victor (VIEWER); each password equals the username.
+  **Never use basic mode in production.**
+- The API is stateless (no session), so CSRF protection is not needed and is disabled.
 
-## 7. REST API
+**Who may do what**
 
-Base path: `/api/v1/cases`. Full interactive documentation is at `/swagger-ui.html`.
+| Action | VIEWER | CASE_WORKER | SUPERVISOR | ADMIN |
+|---|:-:|:-:|:-:|:-:|
+| Read cases, tasks, parties, documents, notes, history | ✅ | ✅ | ✅ | ✅ |
+| Create/update cases, change status, add notes, tasks, parties, documents | | ✅ | ✅ | ✅ |
+| Assign or reassign a case | | | ✅ | ✅ |
+| Delete parties and documents | | | ✅ | ✅ |
+| Reports | | | ✅ | ✅ |
+| Own notifications | ✅ | ✅ | ✅ | ✅ |
+
+Health, info, Prometheus metrics and Swagger are public. In production, keep `/actuator/prometheus`
+reachable only from the internal network (for example with an ingress rule).
+
+**Audit.** `createdBy`, `updatedBy` and every history entry record the logged-in username.
+
+## 7. Tasks, parties and documents (phase 5)
+
+- **Tasks** belong to a case, can be assigned to anyone, and have an optional due date.
+  `PATCH /tasks/{id}` changes status and/or assignee. `DONE` and `CANCELLED` are final.
+  `GET /api/v1/tasks/mine` lists the caller's open tasks, soonest due first.
+- **Parties** record who is involved in a case (name, role, organisation, email, phone).
+- **Documents** are uploaded as `multipart/form-data` (field `file`, up to 20 MB by default,
+  `MAX_UPLOAD_SIZE`). The bytes go to `DocumentStorage`; the database keeps the name, content
+  type, size and SHA-256 checksum.
+  - Each file is stored under a random UUID. The original file name is cleaned (path parts and
+    unsafe characters removed) before it is stored or sent back.
+  - Downloads are always sent as attachments with `X-Content-Type-Options: nosniff`, so an
+    uploaded HTML file cannot run in a browser.
+  - If saving the metadata fails, the stored file is removed. When a document is deleted, the
+    file is removed only after the delete has been committed.
+  - The default `FileSystemDocumentStorage` writes under `STORAGE_DIR` (a Docker volume in compose).
+    For multiple instances or cloud deployments, add an S3/MinIO implementation of the same interface.
+
+## 8. Notifications and escalation (phase 6)
+
+**Domain events.** Services publish events from a sealed interface: `CaseCreated`, `CaseAssigned`,
+`CaseStatusChanged`, `CaseEscalated`, `TaskAssigned`. `CaseNotificationListener` handles them
+with a pattern-matching `switch`, after commit and in its own transaction.
+
+**Who is notified**
+
+| Event | Recipient |
+|---|---|
+| Case assigned | the new assignee |
+| Case status changed | the case assignee |
+| Task assigned | the task assignee |
+| Case escalated | the case assignee and every user in `app.escalation.notify-users` (e.g. supervisors) |
+
+Nobody is notified about their own action. A status change to ASSIGNED sends no separate notice,
+because the assignment already does.
+
+- **In-app:** saved in `notifications`. `GET /api/v1/notifications` (optionally `unreadOnly=true`),
+  `GET /unread-count`, `PATCH /{id}/read`, `POST /read-all`. Users only ever see their own.
+- **Email (optional):** set `EMAIL_NOTIFICATIONS=true` and `SPRING_MAIL_HOST`. Mail is sent in the
+  background (`@Async`). A username without `@` is mailed at `username@MAIL_USER_DOMAIN`.
+  A failed email is logged and never affects the request. docker-compose includes **Mailpit**
+  so you can see the emails.
+
+**SLA escalation.** `EscalationJob` runs every 15 minutes (`app.escalation.cron`; every minute in
+the `local` profile). It finds open cases past their due date that are not yet escalated, sets
+`escalatedAt`, records an `ESCALATED` history entry and publishes `CaseEscalated`. Each case is
+escalated **once**. If its priority changes so that it is no longer overdue, it can be escalated
+again later. Overdue cases can be listed with `GET /api/v1/cases?overdue=true`.
+
+> With several instances, each instance runs the job. Escalation stays correct (optimistic locking),
+> but the work is duplicated. Add **ShedLock** before scaling out.
+
+## 9. Reporting (phase 7)
+
+Supervisors and admins get two endpoints. Counts are computed in the database with JPQL `group by`.
+
+- `GET /api/v1/reports/summary`
+  - total, open, unassigned, overdue and escalated case counts
+  - counts by status, by type, and open cases by priority (every value present, 0 if none)
+  - resolved cases, the share **resolved within SLA**, and the **average resolution time** in hours
+- `GET /api/v1/reports/workload`: per assignee, open cases, how many are overdue, and open tasks;
+  plus the number of unassigned open cases. Sorted busiest first.
+
+The average resolution time is computed in Java from resolved cases, because date arithmetic is not
+portable in JPQL. For very large volumes, move it to a native query or a reporting table.
+
+## 10. Observability and production readiness (phase 8)
+
+- **Health:** `/actuator/health`, plus Kubernetes probes `/actuator/health/liveness` and `/readiness`.
+  The Docker image has a `HEALTHCHECK` on readiness.
+- **Metrics:** `/actuator/prometheus` exports JVM, HTTP, database pool metrics and business counters:
+  - `cases_opened_total{priority}`
+  - `cases_status_changes_total{to}`
+  - `cases_escalated_total`
+
+  (The first is named *opened*, not *created*, because Prometheus reserves the `_created` suffix.)
+  docker-compose includes **Prometheus** scraping the app.
+- **Correlation id:** every request gets an `X-Correlation-Id`, taken from the caller if well-formed
+  or generated otherwise. It is returned in the response and added to every log line of that
+  request, as `[id]` in plain logs and a field in JSON logs.
+- **Structured logs:** set `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs` for JSON logs (on in docker-compose).
+- **Graceful shutdown:** in-flight requests finish before the app stops.
+- **CI:** `.github/workflows/ci.yml` runs on every push to `main` and every pull request.
+  - It builds with JDK 25 and runs all tests, including the PostgreSQL Testcontainers test.
+  - It checks that the Docker image builds.
+- **Container:** multi-stage build on Eclipse Temurin 25. It runs as a non-root user, keeps
+  documents in a volume, and uses `MaxRAMPercentage=75`.
+
+## 11. REST API
+
+Base path `/api/v1`. Full interactive documentation is at `/swagger-ui.html`.
 
 | Method | Path | Description |
 |---|---|---|
-| POST | `/api/v1/cases` | Open a case (optionally already assigned) |
-| GET | `/api/v1/cases` | Search: `status`, `priority`, `type`, `assignee`, `q` (text), `overdue`, `page`, `size`, `sort` |
-| GET | `/api/v1/cases/{id}` | Case details |
-| GET | `/api/v1/cases/by-number/{caseNumber}` | Look up by case number |
-| PUT | `/api/v1/cases/{id}` | Update title, description, type, priority |
-| PATCH | `/api/v1/cases/{id}/status` | Change status (checked against the workflow) |
-| PATCH | `/api/v1/cases/{id}/assignment` | Assign to a user |
-| POST | `/api/v1/cases/{id}/notes` | Add a note |
-| GET | `/api/v1/cases/{id}/notes` | List notes |
-| GET | `/api/v1/cases/{id}/history` | Audit trail |
+| POST | `/cases` | Open a case (optionally already assigned) |
+| GET | `/cases` | Search: `status`, `priority`, `type`, `assignee`, `q` (text), `overdue`, `page`, `size`, `sort` |
+| GET | `/cases/{id}` | Case details |
+| GET | `/cases/by-number/{caseNumber}` | Look up by case number |
+| PUT | `/cases/{id}` | Update title, description, type, priority |
+| PATCH | `/cases/{id}/status` | Change status (checked against the workflow) |
+| PATCH | `/cases/{id}/assignment` | Assign to a user |
+| POST, GET | `/cases/{id}/notes` | Add / list notes |
+| GET | `/cases/{id}/history` | Audit trail |
+| POST, GET | `/cases/{id}/tasks` | Add / list tasks |
+| PATCH | `/cases/{id}/tasks/{taskId}` | Change task status and/or assignee |
+| GET | `/tasks/mine` | My open tasks |
+| POST, GET | `/cases/{id}/parties` | Add / list parties |
+| DELETE | `/cases/{id}/parties/{partyId}` | Remove a party |
+| POST, GET | `/cases/{id}/documents` | Upload (multipart `file`) / list documents |
+| GET | `/cases/{id}/documents/{docId}/content` | Download a document |
+| DELETE | `/cases/{id}/documents/{docId}` | Delete a document |
+| GET | `/notifications` | My notifications (`unreadOnly`, paging) |
+| GET | `/notifications/unread-count` | My unread count |
+| PATCH | `/notifications/{id}/read` | Mark one as read |
+| POST | `/notifications/read-all` | Mark all as read |
+| GET | `/reports/summary` | Dashboard summary |
+| GET | `/reports/workload` | Workload per assignee |
 
 **Error format.** All errors use `application/problem+json`:
 
 | Situation | Status |
 |---|---|
+| Not logged in / invalid token | 401 |
+| Role not allowed | 403 |
 | Invalid request body | 400, with an `errors` map of field → message |
-| Case not found | 404 |
+| Not found (or not yours, for notifications) | 404 |
 | Disallowed status transition | 409, with `currentStatus`, `requestedStatus`, `allowedStatuses` |
-| Business rule broken (e.g. assigning a closed case) | 409 |
+| Business rule broken (open tasks, closed case, empty file…) | 409 |
 | Concurrent update (optimistic lock) | 409 |
+| Upload too large | 413 |
 
-## 8. Testing strategy
+## 12. Configuration
 
-| Level | Tool | What it covers |
+| Setting | Default | Purpose |
 |---|---|---|
-| Unit | JUnit 5 + AssertJ (`CaseWorkflowTest`) | Every allowed and disallowed status transition |
-| Integration | `@SpringBootTest` + MockMvc on H2 (`CaseControllerIntegrationTest`) | Full stack from HTTP to database, including Flyway migrations, validation, errors, search, history |
-| Next | Testcontainers with PostgreSQL | Run the same integration tests against real PostgreSQL in CI |
+| `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | local PostgreSQL | Database |
+| `OAUTH2_ISSUER_URI` | `http://localhost:8180/realms/case-management` | Token issuer (Keycloak realm) |
+| `app.security.mode` | `jwt` | `jwt` or `basic` (local only) |
+| `STORAGE_DIR` | `./data/documents` | Where uploaded files are kept |
+| `MAX_UPLOAD_SIZE` | `20MB` | Upload limit |
+| `EMAIL_NOTIFICATIONS`, `SPRING_MAIL_HOST`, `MAIL_FROM`, `MAIL_USER_DOMAIN` | off | Email notifications |
+| `app.escalation.cron` | every 15 min | Escalation schedule |
+| `ESCALATION_NOTIFY_USERS` | none | Comma-separated users told about every escalation |
+| `LOGGING_STRUCTURED_FORMAT_CONSOLE` | plain text | `ecs` for JSON logs |
 
-Run with `./mvnw verify`.
+## 13. Testing strategy
 
-## 9. Roadmap
+| Level | Tests | What they cover |
+|---|---|---|
+| Unit | `CaseWorkflowTest`, `JwtRoleConverterTest`, `CaseMetricsTest`, `FileNameTest` | Workflow transitions, token role mapping, metrics, file-name cleaning |
+| Integration (H2) | `CaseControllerIntegrationTest`, `CaseTaskIntegrationTest`, `CaseDocumentIntegrationTest`, `SecurityIntegrationTest`, `NotificationAndEscalationIntegrationTest`, `ReportIntegrationTest` | Full stack from HTTP to database: migrations, security rules, validation, errors, workflow rules, uploads, notifications, escalation, reports, correlation id |
+| Integration (PostgreSQL) | `PostgresIntegrationTest` (Testcontainers) | Migrations and a round trip on real PostgreSQL. Skipped automatically when Docker is unavailable; always runs in CI |
+
+The integration tests share one Spring context, so they stay fast. Run them with `./mvnw verify`.
+
+## 14. Roadmap
 
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Project skeleton, Java 25, Spring Boot 4.2, Flyway, Docker | ✅ Done |
 | 2 | Case CRUD, case numbers, SLA, search with paging | ✅ Done |
 | 3 | Status workflow, assignment, notes, audit history, error handling | ✅ Done |
-| 4 | **Security**: Spring Security + OAuth2/JWT (e.g. Keycloak), roles `ADMIN`, `SUPERVISOR`, `CASE_WORKER`, `VIEWER`; replace the `"system"` auditor with the logged-in user | Planned |
-| 5 | **Tasks** within a case, **parties/contacts**, **document attachments** (S3/MinIO; metadata in DB) | Planned |
-| 6 | **Notifications and escalation**: domain events (`CaseAssigned`, `StatusChanged`), `@Scheduled` job for SLA breaches, email via Spring Mail | Planned |
-| 7 | **Reporting**: dashboard endpoint (counts by status, SLA breaches, workload per user) | Planned |
-| 8 | **Production readiness**: Testcontainers, CI pipeline (GitHub Actions), Prometheus metrics, structured logging with correlation IDs | Planned |
+| 4 | Security: OAuth2/JWT with Keycloak, four roles, audit by logged-in user, Basic login for local runs | ✅ Done |
+| 5 | Tasks (block resolution while open), parties, document upload/download with checksums | ✅ Done |
+| 6 | Domain events, in-app + email notifications, scheduled SLA escalation | ✅ Done |
+| 7 | Reports: summary dashboard (SLA performance, resolution time) and workload per assignee | ✅ Done |
+| 8 | Testcontainers, GitHub Actions CI, Prometheus metrics, correlation ids, JSON logs, health probes | ✅ Done |
 
-## 10. Running it
+**Possible next steps**
+
+- S3/MinIO `DocumentStorage` for multi-instance deployments, and virus scanning of uploads
+- ShedLock for the escalation job when running more than one instance
+- Per-case-type workflows and SLAs (move `CaseType` to a table; consider Spring State Machine)
+- Case-level access rules, e.g. case workers only see their team's cases
+- Full-text search (PostgreSQL `tsvector` or Elasticsearch)
+- Distributed tracing (Micrometer Tracing + OpenTelemetry)
+
+## 15. Running it
 
 See the [README](../README.md#getting-started).

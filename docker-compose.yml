@@ -1,3 +1,11 @@
+# Full local stack: app + PostgreSQL + Keycloak (login) + Mailpit (email) + Prometheus (metrics)
+#
+#   docker compose up --build
+#
+#   API / Swagger   http://localhost:8080/swagger-ui.html
+#   Keycloak        http://localhost:8180  (admin / admin)
+#   Mailpit         http://localhost:8025  (emails sent by the app)
+#   Prometheus      http://localhost:9090
 services:
   postgres:
     image: postgres:18
@@ -14,17 +22,59 @@ services:
       interval: 5s
       retries: 10
 
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      # Tokens are issued for this address, whether requested from the host or from the app container
+      KC_HOSTNAME: http://localhost:8180
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "8180:8080"
+    volumes:
+      - ./ops/keycloak:/opt/keycloak/data/import:ro
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "8025:8025"
+
   app:
     build: .
     depends_on:
       postgres:
         condition: service_healthy
+      keycloak:
+        condition: service_started
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/casemanagement
       DB_USERNAME: casemanagement
       DB_PASSWORD: casemanagement
+      # Validate the token's "iss" against the public address, but fetch signing keys over the internal network
+      OAUTH2_ISSUER_URI: http://localhost:8180/realms/case-management
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/case-management/protocol/openid-connect/certs
+      SPRING_MAIL_HOST: mailpit
+      SPRING_MAIL_PORT: "1025"
+      EMAIL_NOTIFICATIONS: "true"
+      MAIL_USER_DOMAIN: example.com
+      ESCALATION_NOTIFY_USERS: sam
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
     ports:
       - "8080:8080"
+    volumes:
+      - documents:/app/data
+
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./ops/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    depends_on:
+      - app
 
 volumes:
   pgdata:
+  documents:
