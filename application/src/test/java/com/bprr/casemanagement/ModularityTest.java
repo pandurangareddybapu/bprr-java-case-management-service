@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ModularityTest {
 
     static final List<String> NOT_YET_MIGRATED = List.of(
-            "document", "escalation", "notification", "observability", "report");
+            "document", "notification", "observability", "report");
 
     static final ApplicationModules MODULES = ApplicationModules.of(CaseManagementApplication.class,
             JavaClass.Predicates.resideInAnyPackage(NOT_YET_MIGRATED.stream()

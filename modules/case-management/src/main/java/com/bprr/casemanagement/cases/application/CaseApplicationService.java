@@ -13,6 +13,7 @@ import com.bprr.casemanagement.cases.infrastructure.CaseRelationshipRepository;
 import com.bprr.casemanagement.cases.infrastructure.CaseRepository;
 import com.bprr.casemanagement.cases.infrastructure.CaseSpecifications;
 import com.bprr.casemanagement.shared.BusinessRuleException;
+import com.bprr.casemanagement.shared.CaseId;
 import com.bprr.casemanagement.shared.PageResponse;
 import com.bprr.casemanagement.shared.ResourceNotFoundException;
 import org.springframework.data.domain.Pageable;
@@ -44,12 +45,14 @@ public class CaseApplicationService {
     private final CaseViewMapper mapper;
     private final CaseDomainService domain;
     private final CaseModuleProperties properties;
+    private final CaseSlaSynchronizer slaSync;
     private final Clock clock;
 
     CaseApplicationService(CaseRepository cases, CaseRelationshipRepository relationships, CaseQueries queries,
                            CaseCategoryService categories, CaseAssignmentService assignments,
                            CaseHistoryService history, CaseEventPublisher events, CaseViewMapper mapper,
-                           CaseDomainService domain, CaseModuleProperties properties, Clock clock) {
+                           CaseDomainService domain, CaseModuleProperties properties, CaseSlaSynchronizer slaSync,
+                           Clock clock) {
         this.cases = cases;
         this.relationships = relationships;
         this.queries = queries;
@@ -60,6 +63,7 @@ public class CaseApplicationService {
         this.mapper = mapper;
         this.domain = domain;
         this.properties = properties;
+        this.slaSync = slaSync;
         this.clock = clock;
     }
 
@@ -94,17 +98,18 @@ public class CaseApplicationService {
     public PageResponse<CaseView> search(CaseSearchCriteria criteria, Pageable pageable) {
         var page = cases.findAll(CaseSpecifications.matching(criteria, Instant.now(clock)), pageable);
         Map<Long, Long> parents = parentsOf(page.getContent().stream().map(CaseFile::getId).toList());
-        return PageResponse.of(page, c -> mapper.toView(c, parents.get(c.getId())));
+        var sla = mapper.slaOf(page.getContent());
+        return PageResponse.of(page, c -> mapper.toView(c, parents.get(c.getId()), sla.get(CaseId.of(c.getId()))));
     }
 
     @Transactional(readOnly = true)
     public List<CaseView> children(Long parentId) {
         queries.require(parentId);
-        var childIds = relationships.findChildIds(parentId);
-        return cases.findAllById(childIds).stream()
+        var children = cases.findAllById(relationships.findChildIds(parentId)).stream()
                 .sorted((a, b) -> a.getId().compareTo(b.getId()))
-                .map(c -> mapper.toView(c, parentId))
                 .toList();
+        var sla = mapper.slaOf(children);
+        return children.stream().map(c -> mapper.toView(c, parentId, sla.get(CaseId.of(c.getId())))).toList();
     }
 
     public CaseView update(Long id, UpdateCase command) {
@@ -132,20 +137,21 @@ public class CaseApplicationService {
         }
         if (caseFile.getPriority() != command.priority()) {
             changes.add("priority: %s -> %s".formatted(caseFile.getPriority(), command.priority()));
-            // A new priority means a new SLA, measured from when the case was opened.
-            caseFile.setDueAt(caseFile.getCreatedAt().plus(command.priority().sla()));
-            if (caseFile.getDueAt().isAfter(Instant.now(clock))) {
-                caseFile.setEscalatedAt(null); // no longer overdue, so it may be escalated again later
-            }
         }
         if (changes.isEmpty()) {
             return view(caseFile);
         }
+        boolean reclassified = caseFile.getType() != command.type() || caseFile.getPriority() != command.priority()
+                || changes.stream().anyMatch(c -> c.startsWith("severity") || c.startsWith("category"));
         caseFile.setTitle(command.title());
         caseFile.setDescription(command.description());
         caseFile.setType(command.type());
         caseFile.setPriority(command.priority());
         history.record(caseFile, CaseEventType.UPDATED, null, null, String.join("; ", changes));
+        if (reclassified) {
+            // The SLA policy may change: deadlines are recomputed from when the case was opened.
+            slaSync.reclassify(caseFile);
+        }
         return view(caseFile);
     }
 
@@ -186,9 +192,9 @@ public class CaseApplicationService {
                 ? null : categories.requireActiveCode(command.category());
         var caseFile = cases.save(new CaseFile(nextCaseNumber(now), command.title(), command.description(),
                 command.type(), category, command.priority(),
-                command.severity() != null ? command.severity() : CaseSeverity.MEDIUM,
-                now.plus(command.priority().sla())));
+                command.severity() != null ? command.severity() : CaseSeverity.MEDIUM));
         history.recordStatusChange(caseFile, null, CaseStatus.NEW, null);
+        slaSync.start(caseFile);
         if (parent != null) {
             relationships.save(new CaseRelationship(parent.getId(), caseFile.getId()));
             history.record(caseFile, CaseEventType.PARENT_CHANGED, null, parent.getCaseNumber(), null);

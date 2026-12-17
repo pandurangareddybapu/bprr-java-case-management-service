@@ -20,6 +20,11 @@
             <groupId>com.bprr</groupId>
             <artifactId>shared-kernel</artifactId>
         </dependency>
+        <!-- Case Management calls SLA Management; never the other way round -->
+        <dependency>
+            <groupId>com.bprr</groupId>
+            <artifactId>sla-management</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springframework.modulith</groupId>
             <artifactId>spring-modulith-api</artifactId>

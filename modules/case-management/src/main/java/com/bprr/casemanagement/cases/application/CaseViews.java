@@ -1,5 +1,7 @@
 package com.bprr.casemanagement.cases.application;
 
+import com.bprr.casemanagement.sla.api.CaseSlaStatus;
+
 import com.bprr.casemanagement.cases.api.CasePriority;
 import com.bprr.casemanagement.cases.api.CaseSeverity;
 import com.bprr.casemanagement.cases.api.CaseStatus;
@@ -43,7 +45,8 @@ public final class CaseViews {
             String createdBy,
             Instant updatedAt,
             String updatedBy,
-            long version) {
+            long version,
+            CaseSlaStatus sla) {
     }
 
     public record HistoryView(Long id, CaseEventType eventType, String oldValue, String newValue, String comment,

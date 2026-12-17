@@ -1,5 +1,11 @@
 package com.bprr.casemanagement.cases.application;
 
+import com.bprr.casemanagement.shared.CaseId;
+import com.bprr.casemanagement.sla.api.CaseSlaStatus;
+import com.bprr.casemanagement.sla.api.SlaApi;
+import java.util.List;
+import java.util.Map;
+
 import com.bprr.casemanagement.cases.application.CaseViews.CaseView;
 import com.bprr.casemanagement.cases.application.CaseViews.CommentView;
 import com.bprr.casemanagement.cases.application.CaseViews.PartyView;
@@ -19,18 +25,29 @@ import java.time.Instant;
 class CaseViewMapper {
 
     private final Clock clock;
+    private final SlaApi sla;
 
-    CaseViewMapper(Clock clock) {
+    CaseViewMapper(Clock clock, SlaApi sla) {
         this.clock = clock;
+        this.sla = sla;
     }
 
     CaseView toView(CaseFile c, Long parentCaseId) {
-        boolean overdue = c.getStatus().isOpen() && c.getDueAt().isBefore(Instant.now(clock));
+        return toView(c, parentCaseId, sla.status(CaseId.of(c.getId())).orElse(null));
+    }
+
+    /** Batch helper: the SLA statuses of several cases in one call. */
+    Map<CaseId, CaseSlaStatus> slaOf(List<CaseFile> cases) {
+        return sla.statuses(cases.stream().map(c -> CaseId.of(c.getId())).toList());
+    }
+
+    CaseView toView(CaseFile c, Long parentCaseId, CaseSlaStatus slaStatus) {
+        boolean overdue = c.getStatus().isOpen() && c.getDueAt() != null && c.getDueAt().isBefore(Instant.now(clock));
         return new CaseView(c.getId(), c.getCaseNumber(), c.getTitle(), c.getDescription(), c.getType(),
                 c.getCategoryCode(), c.getStatus(), CaseStatusTransitions.allowedFrom(c.getStatus()), c.getPriority(),
                 c.getSeverity(), c.getAssignee(), c.getTeamId(), parentCaseId, c.getDueAt(), overdue,
                 c.getResolvedAt(), c.getClosedAt(), c.getEscalatedAt(), c.getCreatedAt(), c.getCreatedBy(),
-                c.getUpdatedAt(), c.getUpdatedBy(), c.getVersion());
+                c.getUpdatedAt(), c.getUpdatedBy(), c.getVersion(), slaStatus);
     }
 
     TaskView toView(CaseTask t) {

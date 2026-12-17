@@ -245,8 +245,8 @@ Each event carries an `eventId` (UUID), `occurredAt`, `actor` and `caseId`, plus
 
   A seed policy reproduces today's SLAs (24 h / 3 / 5 / 10 days).
 - **Business calendars.** Working hours per weekday, a time zone, and holidays.
-  `SlaCalculationService` adds working time only: for example, 8 working hours starting Friday
-  16:00 ends Monday 15:00. Elapsed and remaining time are also counted in working time.
+  `WorkingCalendar` adds working time only: for example, 8 working hours starting Friday
+  16:00 ends Monday 16:00 with 09:00–17:00 office hours. Elapsed and remaining time are also counted in working time.
 - **Tracking (`sla_tracking`).** One row per case and SLA kind (response, resolution) with start,
   deadline, paused-since, total paused time, met/breached time and current escalation level.
   Pause and resume shift the deadline by the paused working time.
@@ -484,5 +484,6 @@ module verification green, push.
 |---|---|---|
 | 0 | ✅ Done | Maven multi-module build. `shared-kernel` holds `AuditableEntity`, the `CurrentUser` interface (Spring Security implementation in `platform`), `BusinessRuleException` (now with title and details), `ResourceNotFoundException` and `PageResponse`. Cross-cutting code moved to `application/.../platform`. Business code still in the application's old packages, excluded from `ModularityTest` until moved. 65 tests pass (62 existing plus 3 boundary tests). |
 | 1 | ✅ Done | `modules/case-management` (package `cases`) holds all case code in `api` / `application` / `domain` / `infrastructure` / `web`. Public API: enums, `CaseAccessApi`, `CaseSummary` and the sealed `CaseEvent` events. New: child cases with cycle and depth checks, categories, severity, `PENDING` and `ESCALATED` statuses (`PENDING_INFO` still accepted), per-type workflow rules, status and assignment history tables, teams with skills, routing rules with least-loaded assignment, `/assign` and `/reassign`. Old routes kept. Migration `db/migration/cases/V2026_12_17_1000__case_management_module.sql` renames `case_notes` to `case_comments`, renames the old status and backfills both history tables. Documents, notifications, escalation, metrics and reports still live in the application and use the case module directly until their steps; `ModularityTest` still excludes those packages. 94 tests pass (1 PostgreSQL test skipped without Docker). |
-| 2 | Next | SLA module |
-| 3–7 | Planned | |
+| 2 | ✅ Done | `modules/sla-management` (package `sla`). Public API: `SlaApi` (start, reclassify, status changed, read) and `SlaApproachingEvent` / `SlaBreachedEvent`; case attributes cross as plain names, so SLA never depends on Case Management. Policies with response and resolution targets, pausing statuses and an escalation ladder; business calendars (`WorkingCalendar` does the working-time arithmetic); one clock per case and kind; monitor with ShedLock, exactly-once levels and run history; breach and escalation history; `/sla/**` API. The case module escalates on `SlaBreachedEvent`; the old escalation job is gone. **Difference from the plan:** `cases.due_at` is kept as the case module's copy of the resolution deadline (for search, the overdue filter and reports), not dropped; it is empty while paused. `escalated_at` stays as the time the case moved to ESCALATED. Existing cases got a resolution clock from their `due_at` (no response clock; open `PENDING` cases start pausing at their next status change). 124 tests pass (1 PostgreSQL test skipped without Docker). |
+| 3 | Next | Notification module (with the event publication registry) |
+| 4–7 | Planned | |

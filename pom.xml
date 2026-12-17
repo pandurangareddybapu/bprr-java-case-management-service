@@ -35,6 +35,7 @@
     <properties>
         <java.version>25</java.version>
         <spring-modulith.version>2.2.0</spring-modulith.version>
+        <shedlock.version>7.12.0</shedlock.version>
         <springdoc.version>3.3.0</springdoc.version>
     </properties>
 
@@ -54,6 +55,13 @@
             </dependency>
 
             <!-- Platform modules -->
+            <dependency>
+                <groupId>net.javacrumbs.shedlock</groupId>
+                <artifactId>shedlock-bom</artifactId>
+                <version>${shedlock.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
             <dependency>
                 <groupId>com.bprr</groupId>
                 <artifactId>shared-kernel</artifactId>

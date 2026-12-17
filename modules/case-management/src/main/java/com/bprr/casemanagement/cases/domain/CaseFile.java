@@ -65,7 +65,8 @@ public class CaseFile extends AuditableEntity {
     @Column(name = "team_id")
     private Long teamId;
 
-    @Column(name = "due_at", nullable = false)
+    /** Copy of the SLA module's resolution deadline; empty while the SLA clock is paused or the case has no SLA. */
+    @Column(name = "due_at")
     private Instant dueAt;
 
     @Column(name = "resolved_at")
@@ -85,7 +86,7 @@ public class CaseFile extends AuditableEntity {
     }
 
     public CaseFile(String caseNumber, String title, String description, CaseType type, String categoryCode,
-                    CasePriority priority, CaseSeverity severity, Instant dueAt) {
+                    CasePriority priority, CaseSeverity severity) {
         this.caseNumber = caseNumber;
         this.title = title;
         this.description = description;
@@ -93,7 +94,6 @@ public class CaseFile extends AuditableEntity {
         this.categoryCode = categoryCode;
         this.priority = priority;
         this.severity = severity;
-        this.dueAt = dueAt;
         this.status = CaseStatus.NEW;
     }
 

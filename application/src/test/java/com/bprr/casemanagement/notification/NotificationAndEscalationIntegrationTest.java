@@ -1,10 +1,10 @@
 package com.bprr.casemanagement.notification;
 
-import com.bprr.casemanagement.escalation.EscalationService;
-import com.bprr.casemanagement.cases.infrastructure.CaseRepository;
+import com.bprr.casemanagement.sla.application.SlaMonitorService;
 import com.bprr.casemanagement.support.IntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -19,10 +19,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class NotificationAndEscalationIntegrationTest extends IntegrationTest {
 
     @Autowired
-    CaseRepository cases;
+    JdbcTemplate jdbc;
 
     @Autowired
-    EscalationService escalation;
+    SlaMonitorService monitor;
 
     @Test
     void assigneeIsNotifiedAndCanMarkAsRead() throws Exception {
@@ -69,16 +69,19 @@ class NotificationAndEscalationIntegrationTest extends IntegrationTest {
     void overdueCasesAreEscalatedOnceAndSupervisorsNotified() throws Exception {
         long caseId = createCase();
         assign(caseId, "hank");
-        var caseFile = cases.findById(caseId).orElseThrow();
-        caseFile.setDueAt(Instant.now().minus(1, ChronoUnit.HOURS));
-        cases.save(caseFile);
+        // Pretend the resolution deadline passed an hour ago
+        jdbc.update("update sla_tracking set deadline = ? where case_id = ? and sla_kind = 'RESOLUTION'",
+                java.sql.Timestamp.from(Instant.now().minus(1, ChronoUnit.HOURS)), caseId);
 
-        escalation.escalateOverdueCases();
-        escalation.escalateOverdueCases(); // second run must not escalate again
+        monitor.runOnce();
+        monitor.runOnce(); // second run must not escalate again
 
         mvc.perform(get("/api/v1/cases/{id}", caseId).with(alice()))
+                .andExpect(jsonPath("$.status").value("ESCALATED"))
                 .andExpect(jsonPath("$.overdue").value(true))
-                .andExpect(jsonPath("$.escalatedAt").isNotEmpty());
+                .andExpect(jsonPath("$.escalatedAt").isNotEmpty())
+                .andExpect(jsonPath("$.sla.resolution.state").value("BREACHED"))
+                .andExpect(jsonPath("$.sla.resolution.escalationLevel").value(2));
         mvc.perform(get("/api/v1/cases/{id}/history", caseId).with(alice()))
                 .andExpect(jsonPath("$[?(@.eventType == 'ESCALATED')]",
                         org.hamcrest.Matchers.hasSize(1)));

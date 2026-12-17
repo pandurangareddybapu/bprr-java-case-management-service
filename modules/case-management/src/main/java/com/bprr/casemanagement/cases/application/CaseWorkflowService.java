@@ -21,16 +21,18 @@ public class CaseWorkflowService {
     private final CaseWorkflowRuleService workflowRules;
     private final CaseHistoryService history;
     private final CaseEventPublisher events;
+    private final CaseSlaSynchronizer slaSync;
     private final Clock clock;
 
     CaseWorkflowService(CaseQueries queries, CaseStatusTransitionService transitions,
                         CaseWorkflowRuleService workflowRules, CaseHistoryService history,
-                        CaseEventPublisher events, Clock clock) {
+                        CaseEventPublisher events, CaseSlaSynchronizer slaSync, Clock clock) {
         this.queries = queries;
         this.transitions = transitions;
         this.workflowRules = workflowRules;
         this.history = history;
         this.events = events;
+        this.slaSync = slaSync;
         this.clock = clock;
     }
 
@@ -92,6 +94,7 @@ public class CaseWorkflowService {
             default -> { }
         }
         caseFile.setStatus(to);
+        slaSync.statusChanged(caseFile, to);
         history.recordStatusChange(caseFile, from, to, comment);
         events.statusChanged(caseFile, from, to, comment);
     }

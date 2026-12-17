@@ -31,11 +31,4 @@ public interface CaseRepository extends JpaRepository<CaseFile, Long>, JpaSpecif
     List<Object[]> countOpenCasesByAssignee(Collection<String> usernames);
 
     /** Open cases whose due date has passed and that have not been escalated yet. */
-    @Query("""
-            select c from CaseFile c
-            where c.dueAt < :now and c.escalatedAt is null
-              and c.status not in (com.bprr.casemanagement.cases.api.CaseStatus.RESOLVED,
-                                   com.bprr.casemanagement.cases.api.CaseStatus.CLOSED)
-            order by c.dueAt""")
-    List<CaseFile> findOverdueNotEscalated(Instant now);
 }

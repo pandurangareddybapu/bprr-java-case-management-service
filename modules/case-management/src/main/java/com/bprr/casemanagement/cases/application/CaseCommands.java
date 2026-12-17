@@ -75,7 +75,12 @@ public final class CaseCommands {
 
     public record AddComment(
             @NotBlank @Size(max = 4000) String text,
-            boolean internal) {
+            Boolean internal) {
+
+        /** {@code internal} is optional and defaults to false (an external comment). */
+        public AddComment {
+            internal = Boolean.TRUE.equals(internal);
+        }
     }
 
     public record CreateTask(
@@ -126,7 +131,7 @@ public final class CaseCommands {
     /** Empty criteria match any case. */
     public record SaveRoutingRule(
             @NotBlank @Size(max = 100) String name,
-            int ruleOrder,
+            @NotNull Integer ruleOrder,
             CaseType caseType,
             @Size(max = 50) String category,
             CaseSeverity severity,

@@ -35,10 +35,12 @@ app:
     email-enabled: ${EMAIL_NOTIFICATIONS:false}
     email-from: ${MAIL_FROM:case-management@localhost}
     email-user-domain: ${MAIL_USER_DOMAIN:localhost}
+  sla:
+    monitor:
+      enabled: true
+      cron: "0 */5 * * * *"         # check SLA clocks every 5 minutes (ShedLock: one instance at a time)
   escalation:
-    enabled: true
-    cron: "0 */15 * * * *"          # every 15 minutes
-    notify-users: ${ESCALATION_NOTIFY_USERS:}
+    notify-users: ${ESCALATION_NOTIFY_USERS:}   # told about every case escalation, besides the assignee
 
 server:
   port: 8080
@@ -90,6 +92,8 @@ app:
       - { username: sam, password: sam, roles: [SUPERVISOR] }
       - { username: admin, password: admin, roles: [ADMIN] }
       - { username: victor, password: victor, roles: [VIEWER] }
+  sla:
+    monitor:
+      cron: "0 * * * * *"           # every minute, to see escalation quickly
   escalation:
-    cron: "0 * * * * *"             # every minute, to see escalation quickly
     notify-users: sam

@@ -46,6 +46,11 @@ public class SecurityConfig {
                         .requestMatchers("/h2-console/**").permitAll()
                         .requestMatchers("/api/v1/notifications/**").authenticated()
                         .requestMatchers("/api/v1/reports/**").hasAnyRole(SUPERVISOR, ADMIN)
+                        // SLA: a case's SLA is readable like the case; the rest is for supervisors, changes for admins
+                        .requestMatchers(HttpMethod.GET, "/api/v1/sla/cases/**")
+                                .hasAnyRole(VIEWER, CASE_WORKER, SUPERVISOR, ADMIN)
+                        .requestMatchers(HttpMethod.GET, "/api/v1/sla/**").hasAnyRole(SUPERVISOR, ADMIN)
+                        .requestMatchers("/api/v1/sla/**").hasRole(ADMIN)
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/cases/*/assignment").hasAnyRole(SUPERVISOR, ADMIN)
                         .requestMatchers(HttpMethod.POST, "/api/v1/cases/*/assign", "/api/v1/cases/*/reassign")
                                 .hasAnyRole(SUPERVISOR, ADMIN)

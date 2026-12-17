@@ -9,6 +9,8 @@ app:
     mode: basic
   storage:
     local-root: target/test-documents
+  sla:
+    monitor:
+      enabled: false      # tests run the SLA monitor directly
   escalation:
-    enabled: false        # tests call EscalationService directly
     notify-users: sam

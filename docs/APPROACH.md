@@ -57,7 +57,7 @@ HTTP ─► CorrelationIdFilter ─► Spring Security ─► Controller ─► 
                                                        ▼            ▼
                                        GlobalExceptionHandler   CaseDomainEvent ──(after commit)──► CaseNotificationListener ─► NotificationService ─► email (@Async)
                                                                                  └─────────────────► CaseMetrics ─► Prometheus
-EscalationJob (@Scheduled) ─► EscalationService ─► CaseEscalated event ─► (same listeners)
+SlaMonitorJob (@Scheduled + ShedLock) ─► SlaMonitorService ─► SlaApproaching/SlaBreached events ─► case module escalates, notifications, metrics
 ```
 
 ```
@@ -67,7 +67,6 @@ src/main/java/com/bprr/casemanagement
 ├── document/       Document upload/download, DocumentStorage + file-system implementation
 ├── domain/         JPA entities and enums
 ├── dto/            Request/response records
-├── escalation/     SLA escalation service and scheduled job
 ├── event/          CaseDomainEvent (sealed interface of event records)
 ├── exception/      Custom exceptions + GlobalExceptionHandler (ProblemDetail)
 ├── mapper/         Entity → DTO
@@ -148,7 +147,8 @@ database sequence, so numbers stay unique across several running instances.
 **Enums**
 
 - `CaseType`: COMPLAINT, CLAIM, INVESTIGATION, SERVICE_REQUEST
-- `CasePriority` carries the SLA: CRITICAL 24 h, HIGH 3 days, MEDIUM 5 days, LOW 10 days
+- `CasePriority`: CRITICAL, HIGH, MEDIUM, LOW. SLA targets are configured in the SLA module
+  (section 8a); the default policies keep CRITICAL 24 h, HIGH 3 days, MEDIUM 5 days, LOW 10 days
 - `CaseSeverity`: LOW, MEDIUM, HIGH, CRITICAL (how bad it is; priority says how urgent)
 - `CaseStatus`: NEW, ASSIGNED, IN_PROGRESS, PENDING, ESCALATED, RESOLVED, CLOSED, REOPENED.
   `PENDING` was called `PENDING_INFO`; the old name is still accepted in requests.
@@ -237,6 +237,9 @@ signature, expiry and issuer, and stores no passwords.
 | Assign or reassign a case, escalate by hand | | | ✅ | ✅ |
 | Manage teams and their members | | | ✅ | ✅ |
 | Manage categories, workflow rules and routing rules | | | | ✅ |
+| Read a case's SLA | ✅ | ✅ | ✅ | ✅ |
+| SLA policies, calendars, breaches, dashboard (read) | | | ✅ | ✅ |
+| Change SLA policies and calendars, run the monitor | | | | ✅ |
 | Delete parties and documents | | | ✅ | ✅ |
 | Reports | | | ✅ | ✅ |
 | Own notifications | ✅ | ✅ | ✅ | ✅ |
@@ -278,6 +281,8 @@ with a pattern-matching `switch`, after commit and in its own transaction.
 | Case status changed | the case assignee |
 | Task assigned | the task assignee |
 | Case escalated | the case assignee and every user in `app.escalation.notify-users` (e.g. supervisors) |
+| SLA deadline approaching | the case assignee and the users named on the escalation level |
+| SLA deadline missed | the users named on the escalation level, plus the assignee when the case is not escalated |
 
 Nobody is notified about their own action. A status change to ASSIGNED sends no separate notice,
 because the assignment already does.
@@ -289,14 +294,43 @@ because the assignment already does.
   A failed email is logged and never affects the request. docker-compose includes **Mailpit**
   so you can see the emails.
 
-**SLA escalation.** `EscalationJob` runs every 15 minutes (`app.escalation.cron`; every minute in
-the `local` profile). It finds open cases past their due date that are not yet escalated, sets
-`escalatedAt`, records an `ESCALATED` history entry and publishes `CaseEscalated`. Each case is
-escalated **once**. If its priority changes so that it is no longer overdue, it can be escalated
-again later. Overdue cases can be listed with `GET /api/v1/cases?overdue=true`.
+**Escalation** is driven by the SLA module (next section): when a resolution deadline is missed,
+the case moves to `ESCALATED` and `CaseEscalatedEvent` notifies the people above.
+Overdue cases can be listed with `GET /api/v1/cases?overdue=true`.
 
-> With several instances, each instance runs the job. Escalation stays correct (optimistic locking),
-> but the work is duplicated. Add **ShedLock** before scaling out.
+## 8a. SLA management
+
+The SLA module (`modules/sla-management`, package `sla`) owns time. The case module calls its
+`SlaApi` when a case is created, reclassified or changes status; the SLA module never calls the
+case module back. It publishes `SlaApproachingEvent` and `SlaBreachedEvent`, and the case module
+escalates the case when the escalation level asks for it.
+
+- **Policies** (`/sla/policies`) match on case type, priority, category and severity; an empty
+  criterion matches anything. The policy with the most criteria wins; on a tie the oldest one.
+  Each policy has a **resolution** target, an optional **response** target (until someone starts
+  working the case), the case statuses that **pause** the clocks (default `PENDING`), a business
+  calendar and an **escalation ladder**.
+- **Default policies** (one per priority, 24×7): resolution CRITICAL 24 h, HIGH 3 days, MEDIUM
+  5 days, LOW 10 days (as before); response 1 h, 4 h, 8 h, 24 h. Ladder: resolution level 1 at 80%
+  (warning), level 2 at 100% (breach, escalate the case); response level 1 at 100% (breach, no
+  escalation).
+- **Business calendars** (`/sla/calendars`): working hours per weekday, a time zone and holidays.
+  SLA time is counted in working time only. For example, with 09:00–17:00 office hours, 8 working
+  hours from Friday 16:00 end on Monday 16:00. A sample "Business hours (UTC)" calendar is included.
+- **Clocks** (`sla_tracking`): one per case and kind. Moving the case to `IN_PROGRESS` or `PENDING`
+  meets the response SLA; `RESOLVED` or `CLOSED` stops both; `REOPENED` starts the resolution clock
+  again. While paused, the working time left is kept and the deadline moves on resume. Changing the
+  case's type, priority, severity or category picks the policy again and recomputes the deadlines
+  from the case's start.
+- **Monitor:** `SlaMonitorJob` runs every 5 minutes (`app.sla.monitor.cron`; every minute in the
+  `local` profile). **ShedLock** makes sure only one instance runs it. For each running clock it
+  raises every level whose threshold has been crossed. The level, the history row and the event
+  commit together per clock, so each level fires **exactly once**. Every run is recorded in
+  `sla_monitoring_runs`; breaches and escalations in `sla_breach_history` and
+  `sla_escalation_history`.
+- **Case view:** cases now include an `sla` object with both clocks (state, deadline, remaining
+  working time, level). `dueAt` stays and is empty while the clock is paused.
+- **No policy matches** (for example all are deactivated): the case gets no SLA and no `dueAt`.
 
 ## 9. Reporting (phase 7)
 
@@ -320,6 +354,7 @@ portable in JPQL. For very large volumes, move it to a native query or a reporti
   - `cases_opened_total{priority}`
   - `cases_status_changes_total{to}`
   - `cases_escalated_total`
+  - `sla_breaches_total{kind}`
 
   (The first is named *opened*, not *created*, because Prometheus reserves the `_created` suffix.)
   docker-compose includes **Prometheus** scraping the app.
@@ -375,6 +410,12 @@ Base path `/api/v1`. Full interactive documentation is at `/swagger-ui.html`.
 | GET, POST, PUT | `/teams`, `/teams/{id}` | Teams |
 | PUT, DELETE | `/teams/{id}/members/{username}` | Add or change a member (skills, availability) / remove |
 | GET, POST, PUT, DELETE | `/routing-rules`, `/routing-rules/{id}` | Routing rules |
+| GET | `/sla/cases/{caseId}` | A case's response and resolution SLA |
+| GET, POST, PUT, DELETE | `/sla/policies`, `/sla/policies/{id}` | SLA policies (delete only when unused) |
+| GET, POST, PUT | `/sla/calendars`, `/sla/calendars/{id}` | Business calendars |
+| GET | `/sla/breaches`, `/sla/escalations` | Missed deadlines and levels reached (`caseId`, `from`, `to`, paging) |
+| GET | `/sla/dashboard?days=30` | Running, paused, approaching, breached clocks; compliance |
+| GET, POST | `/sla/monitoring-runs` | Recent monitor runs / run it now (admin) |
 
 **Error format.** All errors use `application/problem+json`:
 
@@ -399,8 +440,8 @@ Base path `/api/v1`. Full interactive documentation is at `/swagger-ui.html`.
 | `STORAGE_DIR` | `./data/documents` | Where uploaded files are kept |
 | `MAX_UPLOAD_SIZE` | `20MB` | Upload limit |
 | `EMAIL_NOTIFICATIONS`, `SPRING_MAIL_HOST`, `MAIL_FROM`, `MAIL_USER_DOMAIN` | off | Email notifications |
-| `app.escalation.cron` | every 15 min | Escalation schedule |
-| `ESCALATION_NOTIFY_USERS` | none | Comma-separated users told about every escalation |
+| `app.sla.monitor.enabled`, `app.sla.monitor.cron` | on, every 5 min | SLA monitor schedule |
+| `ESCALATION_NOTIFY_USERS` | none | Comma-separated users told about every case escalation |
 | `LOGGING_STRUCTURED_FORMAT_CONSOLE` | plain text | `ecs` for JSON logs |
 
 ## 13. Testing strategy
@@ -429,8 +470,6 @@ The integration tests share one Spring context, so they stay fast. Run them with
 **Possible next steps**
 
 - S3/MinIO `DocumentStorage` for multi-instance deployments, and virus scanning of uploads
-- ShedLock for the escalation job when running more than one instance
-- Per-case-type workflows and SLAs (move `CaseType` to a table; consider Spring State Machine)
 - Case-level access rules, e.g. case workers only see their team's cases
 - Full-text search (PostgreSQL `tsvector` or Elasticsearch)
 - Distributed tracing (Micrometer Tracing + OpenTelemetry)

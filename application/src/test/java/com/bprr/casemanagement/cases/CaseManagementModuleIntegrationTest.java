@@ -224,6 +224,14 @@ class CaseManagementModuleIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void optionalFlagsMayBeLeftOut() throws Exception {
+        long caseId = createCase();
+        mvc.perform(json(post("/api/v1/cases/{id}/comments", caseId).with(alice()), "{\"text\":\"hello\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.internal").value(false));
+    }
+
+    @Test
     void oldStatusNameIsStillAccepted() throws Exception {
         long caseId = createCase();
         assign(caseId, "alice");
