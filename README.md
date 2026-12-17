@@ -11,7 +11,27 @@ through their lifecycle: open → assign → work → resolve → close. It incl
 **Stack:** Java 25, Spring Boot 4.2, Spring Security (OAuth2/JWT, Keycloak), Spring Data JPA, Flyway,
 PostgreSQL / H2, Micrometer + Prometheus, springdoc-openapi.
 
-Design, features and roadmap: [docs/APPROACH.md](docs/APPROACH.md)
+Design, features and roadmap: [docs/APPROACH.md](docs/APPROACH.md).
+The service is being refactored into a **modular monolith**; see
+[docs/MODULAR_MONOLITH_PROPOSAL.md](docs/MODULAR_MONOLITH_PROPOSAL.md) for the plan and progress.
+
+## Project layout
+
+A Maven multi-module build producing **one** executable Spring Boot JAR:
+
+| Maven module | Contents |
+|---|---|
+| `modules/shared-kernel` | Small set of shared types (audit base class, `CurrentUser`, shared exceptions, paging) |
+| `modules/case-management` | Case Management module |
+| `modules/sla-management` | SLA Management module |
+| `modules/notification` | Notification module |
+| `modules/document-management` | Document Management module |
+| `modules/case-admin` | Case Administration and Reporting module |
+| `application` | The Spring Boot application: assembles the modules; security, error handling, configuration, migrations |
+
+Module boundaries are checked by Spring Modulith in `ModularityTest`. The build fails if a
+module uses another module's internals or if modules depend on each other in a cycle.
+Module diagrams are generated into `application/target/spring-modulith-docs`.
 
 ## Getting started
 
@@ -20,7 +40,7 @@ Requires **JDK 25**. Maven does not need to be installed, because the `./mvnw` w
 ### 1. Quick start: in-memory database, simple login (no Docker)
 
 ```bash
-./mvnw spring-boot:run -Dspring-boot.run.profiles=local
+./mvnw -pl application -am spring-boot:run -Dspring-boot.run.profiles=local
 ```
 
 Log in with HTTP Basic. Each password equals the username:
@@ -86,6 +106,16 @@ The demo users and passwords are for local use only.
 
 ```bash
 ./mvnw verify
+```
+
+### Build the executable JAR
+
+```bash
+./mvnw package -DskipTests
+```
+
+```bash
+java -jar application/target/case-management-service-0.1.0-SNAPSHOT.jar --spring.profiles.active=local
 ```
 
 The PostgreSQL test uses Testcontainers and runs when Docker is available. It always runs in CI (GitHub Actions).

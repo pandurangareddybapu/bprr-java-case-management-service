@@ -1,5 +1,10 @@
 # Case Management Service: Approach
 
+> **Refactoring in progress.** The service is being restructured into a modular monolith
+> (Maven modules per business capability). The architecture sections below describe the
+> current behaviour. The target structure and migration status are in
+> [MODULAR_MONOLITH_PROPOSAL.md](MODULAR_MONOLITH_PROPOSAL.md).
+
 This document explains how the case management application is designed and built:
 the technology choices, the architecture, every feature area, and how it is tested and run.
 All eight roadmap phases are implemented (see [section 14](#14-roadmap)).

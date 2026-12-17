@@ -1,6 +1,6 @@
 # Modular Monolith Refactoring: Analysis and Proposal
 
-**Status: proposal awaiting approval. No source code has been changed.**
+**Status: approved with the recommended answers to D1–D8. Implementation in progress; see [Progress](#progress).**
 
 This document answers Phase 1 (existing application analysis), Phase 2 (target architecture) and
 Phase 3 (database design) of the refactoring specification, plus the migration plan. Section 9
@@ -130,7 +130,9 @@ com.bprr.casemanagement.<module>
 └── web/              REST controllers, request/response DTOs, validation
 ```
 
-Module names (Java packages): `cases`, `sla`, `notification`, `document`, `admin`, `shared`.
+Module names (Java packages): `cases`, `sla`, `notifications`, `documents`, `admin`, `shared`, plus
+`platform` for the application's cross-cutting code. *(Plural `notifications` and `documents`
+avoid a package split with the old `notification`/`document` packages while code is being moved.)*
 
 ### 2.3 Module dependencies (no cycles)
 
@@ -473,3 +475,13 @@ module verification green, push.
 | D6 | Case-level access: should CASE_WORKER and VIEWER only see their own/team's cases? (Today they see all.) | Yes, for workers and viewers; supervisors see their teams; admin sees all |
 | D7 | Lombok: the spec allows it "where appropriate" | Don't add it: records for DTOs and events, explicit JPA entities |
 | D8 | Review cadence: stop for your review after each step in section 8, or run all steps and review at the end | Stop after steps 0, 1 and 2 (the biggest structural changes), then continue |
+
+---
+
+## Progress
+
+| Step | Status | Notes |
+|---|---|---|
+| 0 | ✅ Done | Maven multi-module build. `shared-kernel` holds `AuditableEntity`, the `CurrentUser` interface (Spring Security implementation in `platform`), `BusinessRuleException` (now with title and details), `ResourceNotFoundException` and `PageResponse`. Cross-cutting code moved to `application/.../platform`. Business code still in the application's old packages, excluded from `ModularityTest` until moved. 65 tests pass (62 existing plus 3 boundary tests). |
+| 1 | Next | Case Management module |
+| 2–7 | Planned | |

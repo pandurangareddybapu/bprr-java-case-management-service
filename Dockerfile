@@ -1,17 +1,17 @@
-# Build stage
+# Build stage: builds all modules, packages the single executable application JAR
 FROM eclipse-temurin:25-jdk AS build
 WORKDIR /workspace
 COPY .mvn .mvn
 COPY mvnw pom.xml ./
-RUN chmod +x mvnw && ./mvnw -B -q dependency:go-offline
-COPY src src
-RUN ./mvnw -B -q package -DskipTests
+COPY modules modules
+COPY application application
+RUN chmod +x mvnw && ./mvnw -B -q package -DskipTests
 
 # Runtime stage
 FROM eclipse-temurin:25-jre
 WORKDIR /app
 RUN useradd --system --uid 1001 app && mkdir -p /app/data/documents && chown -R app /app/data
-COPY --from=build /workspace/target/case-management-service-*.jar app.jar
+COPY --from=build /workspace/application/target/case-management-service-*.jar app.jar
 USER app
 ENV STORAGE_DIR=/app/data/documents
 VOLUME /app/data
